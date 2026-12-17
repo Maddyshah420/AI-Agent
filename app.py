@@ -10,112 +10,163 @@ PAGE = """
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>My AI Agent</title>
-    
-      <style>
+  <title>Madhu AI</title>
+  <style>
+    * { box-sizing: border-box; }
     body {
-      font-family: system-ui, sans-serif;
-      background: #0f172a;
-      color: #e2e8f0;
-      max-width: 640px;
-      margin: 40px auto;
-      padding: 0 16px;
+      margin: 0;
+      height: 100vh;
+      display: flex;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: #212121;
+      color: #ececec;
     }
-    h2 {
-      color: #38bdf8;
-      margin-bottom: 12px;
+    /* Sidebar */
+    #sidebar {
+      width: 260px;
+      background: #171717;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    #sidebar .brand { font-weight: 600; padding: 8px 10px; }
+    #newChat {
+      background: transparent;
+      color: #ececec;
+      border: 1px solid #3a3a3a;
+      border-radius: 8px;
+      padding: 10px;
+      text-align: left;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    #newChat:hover { background: #2a2a2a; }
+    #sidebar .label { color: #8e8e8e; font-size: 12px; padding: 12px 10px 4px; }
+    #clock { color: #8e8e8e; font-size: 12px; padding: 0 10px; }
+
+    /* Main area */
+    #main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
     }
     #chat {
-      background: #1e293b;
-      border: 1px solid #334155;
-      border-radius: 16px;
-      min-height: 320px;
-      max-height: 60vh;
+      flex: 1;
       overflow-y: auto;
-      padding: 16px;
-      box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.3);
+      padding: 24px 0;
     }
-    #chat:empty::before {
-      content: "Ask me to do some math, count words, or convert units...";
-      display: block;
+    #chat .inner {
+      max-width: 768px;
+      margin: 0 auto;
+      padding: 0 16px;
+    }
+    #welcome {
       text-align: center;
-      color: #64748b;
-      margin-top: 40%;
+      margin-top: 22vh;
+      font-size: 28px;
+      font-weight: 500;
     }
-
     .you, .agent {
-      width: fit-content;
-      max-width: 80%;
-      padding: 10px 14px;
-      margin: 8px 0;
-      border-radius: 14px;
-      line-height: 1.5;
+      margin: 18px 0;
+      line-height: 1.6;
       white-space: pre-wrap;
     }
     .you {
+      background: #2f2f2f;
+      border-radius: 18px;
+      padding: 10px 16px;
+      width: fit-content;
+      max-width: 85%;
       margin-left: auto;
-      background: #0ea5e9;
-      color: #fff;
-      border-bottom-right-radius: 4px;
     }
-    .agent {
-      margin-right: auto;
-      background: #334155;
-      color: #e2e8f0;
-      border-bottom-left-radius: 4px;
-    }
+    .agent { padding: 0 4px; }
 
-    form { display: flex; gap: 8px; margin-top: 12px; }
-    input {
+    /* Input bar */
+    #inputArea {
+      padding: 12px 16px 20px;
+    }
+    #form {
+      max-width: 768px;
+      margin: 0 auto;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: #2f2f2f;
+      border-radius: 28px;
+      padding: 8px 8px 8px 18px;
+    }
+    #question {
       flex: 1;
-      padding: 10px;
-      font-size: 16px;
-      background: #1e293b;
-      color: #e2e8f0;
-      border: 1px solid #334155;
-      border-radius: 8px;
-    }
-    button {
-      padding: 10px 18px;
-      font-size: 16px;
-      background: #0ea5e9;
-      color: #fff;
+      background: transparent;
       border: none;
-      border-radius: 8px;
-      cursor: pointer;
+      outline: none;
+      color: #ececec;
+      font-size: 16px;
+      padding: 8px 0;
     }
-    button:hover { background: #0284c7; }
-    #clock {
-      color: #94a3b8;
+    #question::placeholder { color: #8e8e8e; }
+    #form button {
+      border: none;
+      border-radius: 20px;
+      padding: 8px 16px;
       font-size: 14px;
-      margin: 6px 0 12px;
+      cursor: pointer;
+      color: #212121;
+      background: #ececec;
+    }
+    #form button:hover { background: #ffffff; }
+    #reset {
+      background: transparent !important;
+      color: #ececec !important;
+      border: 1px solid #555 !important;
     }
   </style>
-
 </head>
 <body>
-  <h2>My Personal AI Agent</h2>
-  <div id="clock"></div>
-  <div id="chat"></div>
-    <form id="form">
-    <input id="question" placeholder="Ask something..." autocomplete="off" required>
-    <button type="submit">Send</button>
-    <button type="button" id="reset">New chat</button>
-  </form>
+  <div id="sidebar">
+    <div class="brand">Madhu AI</div>
+    <button id="newChat">+ New chat</button>
+    <div class="label">Today</div>
+    <div id="clock"></div>
+  </div>
 
-    <script>
+  <div id="main">
+    <div id="chat">
+      <div class="inner">
+        <div id="welcome">What's on your mind today?</div>
+      </div>
+    </div>
+    <div id="inputArea">
+      <form id="form">
+        <input id="question" placeholder="Ask Madhu..." autocomplete="off" required>
+        <button type="submit">Send</button>
+        <button type="button" id="reset">New chat</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
     const chat = document.getElementById("chat");
+    const inner = chat.querySelector(".inner");
+    const welcome = document.getElementById("welcome");
 
-        function updateClock() {
+    function updateClock() {
       const now = new Date();
       document.getElementById("clock").textContent =
         now.toLocaleString("en-IN", {
           weekday: "long", day: "numeric", month: "long", year: "numeric",
-          hour: "2-digit", minute: "2-digit", second: "2-digit"
+          hour: "2-digit", minute: "2-digit"
         });
     }
     updateClock();
     setInterval(updateClock, 1000);
+
+    function startNewChat() {
+      inner.innerHTML = "";
+      inner.appendChild(welcome);
+    }
 
     document.getElementById("form").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -124,18 +175,17 @@ PAGE = """
       if (!question) return;
       input.value = "";
 
-      // Show the user's question
+      if (welcome.parentNode) welcome.remove();
+
       const you = document.createElement("div");
       you.className = "you";
-      you.innerHTML = "<b>You:</b> ";
       you.append(question);
-      chat.appendChild(you);
+      inner.appendChild(you);
 
-      // Show a placeholder for this question's answer
       const agent = document.createElement("div");
       agent.className = "agent";
-      agent.innerHTML = "<i>thinking...</i>";
-      chat.appendChild(agent);
+      agent.innerHTML = "<i>Thinking...</i>";
+      inner.appendChild(agent);
       chat.scrollTop = chat.scrollHeight;
 
       try {
@@ -145,26 +195,20 @@ PAGE = """
           body: JSON.stringify({question})
         });
         const data = await res.json();
-        agent.innerHTML = "<b>Madhu:</b> ";
-        agent.append(data.answer);
+        agent.textContent = data.answer;
       } catch (err) {
         agent.textContent = "Error: could not get an answer. Check the terminal.";
       }
       chat.scrollTop = chat.scrollHeight;
     });
 
-        document.getElementById("reset").addEventListener("click", async () => {
+    async function resetChat() {
       await fetch("/reset", {method: "POST"});
-      chat.innerHTML = "";
-    });
-
-        document.getElementById("reset").addEventListener("click", async () => {
-      await fetch("/reset", {method: "POST"});
-      chat.innerHTML = "";
-    });
-
+      startNewChat();
+    }
+    document.getElementById("reset").addEventListener("click", resetChat);
+    document.getElementById("newChat").addEventListener("click", resetChat);
   </script>
-
 </body>
 </html>
 """

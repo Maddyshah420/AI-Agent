@@ -1,9 +1,9 @@
 import os
+import time
+import random
+from datetime import datetime
 from google import genai
 from google.genai import types
-from datetime import datetime
-import random
-import time
 
 
 # Change this if you get a "model not found" error
@@ -16,7 +16,7 @@ SYSTEM_PROMPT = """You are Madhu, a friendly personal AI assistant.
 - Address the user by name if they tell you their name."""
 
 if not os.environ.get("GEMINI_API_KEY"):
-    raise SystemExit("No key found. Run: $env:GEMINI_API_KEY=\"AIza...\" in this terminal first.")
+    raise SystemExit('No key found. Run: $env:GEMINI_API_KEY="AIza..." in this terminal first.')
 
 client = genai.Client()  # reads GEMINI_API_KEY from the environment
 
@@ -98,37 +98,65 @@ tools_by_name = {
 
 
 # 2. The agent loop
-# Stores the whole conversation so the model remembers earlier messages
-chat_history = []
+def make_history(past_messages):
+    """Turns saved chat messages into Gemini history. Empty messages are skipped."""
+    history = []
+    for m in past_messages:
+        if not m.get("text"):
+            continue
+        role = "user" if m["role"] == "you" else "model"
+        history.append(types.Content(role=role, parts=[types.Part(text=m["text"])]))
+    return history
 
 
-def run_agent(user_message):
+def stream_agent(user_message, past_messages):
+    """Yields ("text", piece) while the answer is written, then ("done", "").
+    Tool calls run in between, without being shown in the chat."""
     config = types.GenerateContentConfig(
         system_instruction=SYSTEM_PROMPT,
         tools=list(tools_by_name.values()),
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
     )
-    chat_history.append(types.Content(role="user", parts=[types.Part(text=user_message)]))
+    contents = make_history(past_messages)
+    contents.append(types.Content(role="user", parts=[types.Part(text=user_message)]))
 
     while True:
+        model_parts, calls = [], []
+        streamed = False
+
         for attempt in range(3):
+            model_parts, calls = [], []
             try:
-                response = client.models.generate_content(
-                    model=MODEL, contents=chat_history, config=config
+                stream = client.models.generate_content_stream(
+                    model=MODEL, contents=contents, config=config
                 )
+                for chunk in stream:
+                    content = chunk.candidates[0].content if chunk.candidates else None
+                    if not content or not content.parts:
+                        continue
+                    for part in content.parts:
+                        if part.function_call:
+                            calls.append(part.function_call)
+                            model_parts.append(part)
+                        elif part.text:
+                            model_parts.append(types.Part(text=part.text))
+                            streamed = True
+                            yield ("text", part.text)
                 break
             except Exception as e:
-                if "503" not in str(e) or attempt == 2:
-                    return f"Sorry, the AI service returned an error: {e}"
+                # Retry only for busy-server errors, and only before any text was shown
+                if streamed or "503" not in str(e) or attempt == 2:
+                    yield ("error", f"Sorry, the AI service returned an error: {e}")
+                    return
                 time.sleep(5)
-        candidate = response.candidates[0].content
-        chat_history.append(candidate)
 
-        calls = [p.function_call for p in candidate.parts if p.function_call]
+        if model_parts:
+            contents.append(types.Content(role="model", parts=model_parts))
 
-        # No tool requested means the model has answered
+        # No tool requested means the answer is complete
         if not calls:
-            return response.text
+            yield ("done", "")
+            return
 
         # Run each requested tool and send the results back
         results = []
@@ -142,21 +170,28 @@ def run_agent(user_message):
             results.append(types.Part.from_function_response(
                 name=call.name, response={"result": output}
             ))
-        chat_history.append(types.Content(role="user", parts=results))
+        contents.append(types.Content(role="user", parts=results))
 
 
-def clear_history():
-    chat_history.clear()
-
-
-# 3. Chat interface
+# 3. Chat interface (terminal version)
 if __name__ == "__main__":
+    past = []
     while True:
         question = input("You: ")
         if question.lower() in ("quit", "exit"):
             break
         if question.lower() == "clear":
-            clear_history()
+            past = []
             print("Memory cleared.")
             continue
-        print("Agent:", run_agent(question))
+
+        answer = ""
+        print("Agent: ", end="", flush=True)
+        for kind, value in stream_agent(question, past):
+            if kind in ("text", "error"):
+                answer += value
+                print(value, end="", flush=True)
+        print()
+
+        past.append({"role": "you", "text": question})
+        past.append({"role": "agent", "text": answer})

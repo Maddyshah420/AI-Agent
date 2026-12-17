@@ -1,9 +1,10 @@
+import json
 import os
 import time
 import uuid
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, Response
 from pymongo import MongoClient
-from agent import run_agent, clear_history
+from agent import stream_agent
 
 app = Flask(__name__)
 
@@ -196,7 +197,23 @@ PAGE = """
       padding-left: 14px;
       border-left: 2px solid var(--accent);
     }
-    .body { line-height: 1.65; white-space: pre-wrap; }
+    .body { line-height: 1.65; }
+    .agent .body p { margin: 0.5em 0; }
+    .agent .body ul, .agent .body ol { padding-left: 22px; margin: 0.5em 0; }
+    .agent .body h1, .agent .body h2, .agent .body h3 { font-size: 17px; margin: 0.8em 0 0.4em; }
+    .agent .body pre {
+      background: #0d0d14;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 12px;
+      overflow-x: auto;
+    }
+    .agent .body code { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+    .agent .body :not(pre) > code {
+      background: #1a1a24;
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
     .meta {
       display: flex;
       align-items: center;
@@ -240,7 +257,7 @@ PAGE = """
       max-width: 760px;
       margin: 0 auto;
       display: flex;
-      align-items: center;
+      align-items: flex-end;
       gap: 8px;
       background: var(--panel);
       border: 1px solid var(--line);
@@ -259,7 +276,11 @@ PAGE = """
       outline: none;
       color: var(--text);
       font-size: 15px;
+      font-family: inherit;
+      line-height: 1.5;
       padding: 8px 0;
+      resize: none;
+      max-height: 200px;
     }
     #question::placeholder { color: var(--muted); }
     #form button {
@@ -273,6 +294,7 @@ PAGE = """
       background: var(--accent);
     }
     #form button:hover { filter: brightness(1.1); }
+    #form button.stop { background: #f87171; }
   </style>
 </head>
 <body>
@@ -296,19 +318,27 @@ PAGE = """
     </div>
     <div id="inputArea">
       <form id="form">
-        <input id="question" placeholder="Ask Madhu..." autocomplete="off" required>
-        <button type="submit">Send</button>
+        <textarea id="question" placeholder="Ask Madhu..." rows="1"></textarea>
+        <button type="submit" id="sendBtn">Send</button>
       </form>
     </div>
   </div>
 
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
   <script>
     const chatBox = document.getElementById("chat");
     const inner = chatBox.querySelector(".inner");
     const sidebar = document.getElementById("sidebar");
+    const questionBox = document.getElementById("question");
+    const sendBtn = document.getElementById("sendBtn");
+    const NL = String.fromCharCode(10);
     const WELCOME = `<div id="welcome">What's on your mind today?</div>`;
+    const DOTS = '<span class="dots"><span></span><span></span><span></span></span>';
     let currentChatId = null;
     let allChats = [];
+    let controller = null;
+    let generating = false;
 
     function updateClock() {
       const now = new Date();
@@ -332,48 +362,69 @@ PAGE = """
       });
     }
 
+    // Puts text into a message. Agent text is rendered as Markdown and cleaned.
+    function setBody(wrap, text) {
+      wrap.dataset.raw = text;
+      const body = wrap.querySelector(".body");
+      if (wrap.classList.contains("agent")) {
+        body.innerHTML = DOMPurify.sanitize(marked.parse(text));
+      } else {
+        body.textContent = text;
+      }
+    }
+
+    function addMeta(wrap, role, time, label) {
+      const meta = document.createElement("div");
+      meta.className = "meta";
+      if (label) {
+        const l = document.createElement("span");
+        l.textContent = label;
+        meta.appendChild(l);
+      }
+      if (time) {
+        const t = document.createElement("span");
+        t.textContent = formatTime(time);
+        meta.appendChild(t);
+      }
+      if (role === "agent") {
+        const copy = document.createElement("button");
+        copy.className = "copy";
+        copy.textContent = "Copy";
+        copy.onclick = () => {
+          navigator.clipboard.writeText(wrap.dataset.raw || "");
+          copy.textContent = "Copied";
+          setTimeout(() => { copy.textContent = "Copy"; }, 1200);
+        };
+        meta.appendChild(copy);
+      }
+      wrap.appendChild(meta);
+    }
+
     // Adds a message. If text is null, shows the typing dots instead.
     function addMessage(role, text, time) {
       const wrap = document.createElement("div");
       wrap.className = role;
-
       const body = document.createElement("div");
       body.className = "body";
-      if (text === null) {
-        body.innerHTML = '<span class="dots"><span></span><span></span><span></span></span>';
-      } else {
-        body.textContent = text;
-      }
       wrap.appendChild(body);
-
-      if (text !== null) {
-        const meta = document.createElement("div");
-        meta.className = "meta";
-        if (time) {
-          const t = document.createElement("span");
-          t.textContent = formatTime(time);
-          meta.appendChild(t);
-        }
-        if (role === "agent") {
-          const copy = document.createElement("button");
-          copy.className = "copy";
-          copy.textContent = "Copy";
-          copy.onclick = () => {
-            navigator.clipboard.writeText(body.textContent);
-            copy.textContent = "Copied";
-            setTimeout(() => { copy.textContent = "Copy"; }, 1200);
-          };
-          meta.appendChild(copy);
-        }
-        wrap.appendChild(meta);
-      }
-
       inner.appendChild(wrap);
+      if (text === null) {
+        body.innerHTML = DOTS;
+      } else {
+        setBody(wrap, text);
+        addMeta(wrap, role, time);
+      }
       return wrap;
     }
 
     function showWelcome() {
       inner.innerHTML = WELCOME;
+    }
+
+    function setGenerating(on) {
+      generating = on;
+      sendBtn.textContent = on ? "Stop" : "Send";
+      sendBtn.classList.toggle("stop", on);
     }
 
     function renderChatList() {
@@ -435,7 +486,6 @@ PAGE = """
       await fetch("/chats/" + id, {method: "DELETE"});
       if (id === currentChatId) {
         currentChatId = null;
-        await fetch("/reset", {method: "POST"});
         showWelcome();
       }
       loadChatList();
@@ -452,8 +502,7 @@ PAGE = """
       loadChatList();
     }
 
-    async function newChat() {
-      await fetch("/reset", {method: "POST"});
+    function newChat() {
       currentChatId = null;
       showWelcome();
       loadChatList();
@@ -463,34 +512,90 @@ PAGE = """
 
     document.getElementById("form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const input = document.getElementById("question");
-      const question = input.value.trim();
+
+      // While an answer is being written, the button stops it
+      if (generating) {
+        controller.abort();
+        return;
+      }
+
+      const question = questionBox.value.trim();
       if (!question) return;
-      input.value = "";
+      questionBox.value = "";
+      questionBox.style.height = "auto";
 
       const welcome = document.getElementById("welcome");
       if (welcome) welcome.remove();
 
       addMessage("you", question, Date.now() / 1000);
-      const placeholder = addMessage("agent", null);
+      const agentDiv = addMessage("agent", null);
       scrollDown();
+
+      let fullText = "";
+      let aborted = false;
+      controller = new AbortController();
+      setGenerating(true);
 
       try {
         const res = await fetch("/ask", {
           method: "POST",
           headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({question, chat_id: currentChatId})
+          body: JSON.stringify({question, chat_id: currentChatId}),
+          signal: controller.signal
         });
-        const data = await res.json();
-        placeholder.remove();
-        addMessage("agent", data.answer, data.time);
-        currentChatId = data.chat_id;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+
+          let end;
+          while ((end = buffer.indexOf(NL)) >= 0) {
+            const line = buffer.slice(0, end).trim();
+            buffer = buffer.slice(end + 1);
+            if (!line) continue;
+            const evt = JSON.parse(line);
+            if (evt.type === "meta") {
+              currentChatId = evt.chat_id;
+            } else if (evt.type === "text" || evt.type === "error") {
+              fullText += evt.type === "text" ? evt.text : evt.message;
+              setBody(agentDiv, fullText);
+              scrollDown();
+            }
+          }
+        }
       } catch (err) {
-        placeholder.remove();
-        addMessage("agent", "Error: could not get an answer. Check the terminal.", null);
+        if (err.name === "AbortError") {
+          aborted = true;
+        } else {
+          fullText = "Error: could not get an answer. Check the terminal.";
+        }
       }
+
+      if (!aborted && !fullText) fullText = "(no response)";
+      setBody(agentDiv, fullText);
+      addMeta(agentDiv, "agent", Date.now() / 1000, aborted ? "Stopped" : "");
+      controller = null;
+      setGenerating(false);
       scrollDown();
       loadChatList();
+    });
+
+    // Enter sends, Shift+Enter adds a new line
+    questionBox.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        if (!generating) document.getElementById("form").requestSubmit();
+      }
+    });
+
+    // Grow the box as the text gets longer, up to the max height
+    questionBox.addEventListener("input", () => {
+      questionBox.style.height = "auto";
+      questionBox.style.height = Math.min(questionBox.scrollHeight, 200) + "px";
     });
 
     document.getElementById("toggleSidebar").addEventListener("click", () => {
@@ -505,6 +610,25 @@ PAGE = """
 </body>
 </html>
 """
+
+
+def ndjson(obj):
+    """One JSON object per line, which the browser reads as the answer arrives."""
+    return json.dumps(obj, ensure_ascii=False) + "\n"
+
+
+def save_turn(chat_id, question, answer):
+    now = time.time()
+    chat_collection.update_one(
+        {"_id": chat_id},
+        {
+            "$push": {"messages": {"$each": [
+                {"role": "you", "text": question, "time": now},
+                {"role": "agent", "text": answer, "time": now},
+            ]}},
+            "$set": {"updated": now},
+        },
+    )
 
 
 @app.route("/")
@@ -542,10 +666,18 @@ def ask():
     chat_id = data.get("chat_id")
 
     if not question:
-        return jsonify({"answer": "Please type a question.", "chat_id": chat_id, "time": None})
+        return Response(
+            ndjson({"type": "error", "message": "Please type a question."}),
+            mimetype="application/x-ndjson",
+        )
 
-    if not chat_id or not chat_collection.find_one({"_id": chat_id}):
+    # Load this chat's earlier messages so the agent remembers them
+    doc = chat_collection.find_one({"_id": chat_id}) if chat_id else None
+    if doc:
+        past = doc["messages"]
+    else:
         chat_id = uuid.uuid4().hex
+        past = []
         chat_collection.insert_one({
             "_id": chat_id,
             "title": question[:40],
@@ -553,26 +685,32 @@ def ask():
             "updated": time.time(),
         })
 
-    answer = run_agent(question)
-    now = time.time()
+    def generate():
+        answer = ""
+        completed = False
+        stream = stream_agent(question, past)
+        try:
+            yield ndjson({"type": "meta", "chat_id": chat_id})
+            for kind, value in stream:
+                if kind == "text":
+                    answer += value
+                    yield ndjson({"type": "text", "text": value})
+                elif kind == "error":
+                    answer += value
+                    completed = True
+                    yield ndjson({"type": "error", "message": value})
+                elif kind == "done":
+                    completed = True
+        finally:
+            # Runs even when the user presses Stop, so partial answers are kept
+            stream.close()
+            if completed:
+                final = answer or "(no response)"
+            else:
+                final = (answer + "\n\n" if answer else "") + "[stopped]"
+            save_turn(chat_id, question, final)
 
-    chat_collection.update_one(
-        {"_id": chat_id},
-        {
-            "$push": {"messages": {"$each": [
-                {"role": "you", "text": question, "time": now},
-                {"role": "agent", "text": answer, "time": now},
-            ]}},
-            "$set": {"updated": now},
-        },
-    )
-    return jsonify({"answer": answer, "chat_id": chat_id, "time": now})
-
-
-@app.route("/reset", methods=["POST"])
-def reset():
-    clear_history()
-    return jsonify({"ok": True})
+    return Response(generate(), mimetype="application/x-ndjson")
 
 
 if __name__ == "__main__":

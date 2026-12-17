@@ -2,6 +2,7 @@ import os
 from google import genai
 from google.genai import types
 from datetime import datetime
+import random
 
 # Change this if you get a "model not found" error
 MODEL = "gemini-3.5-flash-lite"
@@ -31,21 +32,47 @@ def current_time() -> str:
 
 def reverse_text(text: str) -> str:
     """Reverses the order of the words in a sentence, e.g. 'Madhav is name My' becomes 'My name is Madhav'."""
-    return text[::-1]
+    return " ".join(text.split()[::-1])
 
+def random_number(low: int, high: int) -> str:
+    """Picks a random whole number between low and high, including both."""
+    return str(random.randint(low, high))
 
+def celsius_to_fahrenheit(celsius: float) -> str:
+    """Converts a temperature from Celsius to Fahrenheit."""
+    return f"{celsius * 9 / 5 + 32:.1f}"
+
+def km_to_meters(km:float) -> str:
+    """Converts a distance from kilometers to meters."""
+    return f"{km * 1000:.2f}"
+
+def km_to_miles(km:float) -> str:
+    """Converts a distance from kilometers to miles."""
+    return f"{km * 0.621371:.2f}"
+
+def change_case(text:str, style:str) -> str:
+    """Change the case of the text. Style should be 'upper' or 'lower'."""
+    if style == "upper":
+        return text.upper()
+    return text.lower()
+    
 tools_by_name = {
     "calculator": calculator,
     "word_count": word_count,
     "current_time": current_time,
     "reverse_text": reverse_text,
+    "random_number": random_number,
+    "celsius_to_fahrenheit": celsius_to_fahrenheit,
+    "km_to_meters": km_to_meters,
+    "km_to_miles":km_to_miles,
+    "change_case":change_case
 }
 
 
 # 2. The agent loop
 def run_agent(user_message):
     config = types.GenerateContentConfig(
-        tools=[calculator, word_count, current_time, reverse_text],
+        tools=[calculator, word_count, current_time, reverse_text, random_number, celsius_to_fahrenheit, km_to_meters, km_to_miles, change_case],
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
     )
     contents = [types.Content(role="user", parts=[types.Part(text=user_message)])]

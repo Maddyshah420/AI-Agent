@@ -158,6 +158,11 @@ PAGE = """
       chat.innerHTML = "";
     });
 
+        document.getElementById("reset").addEventListener("click", async () => {
+      await fetch("/reset", {method: "POST"});
+      chat.innerHTML = "";
+    });
+
   </script>
 
 </body>

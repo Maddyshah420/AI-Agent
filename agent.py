@@ -8,6 +8,12 @@ import random
 # Change this if you get a "model not found" error
 MODEL = "gemini-3.5-flash-lite"
 
+SYSTEM_PROMPT = """You are Madhu, a friendly personal AI assistant.
+- Keep answers short and clear.
+- Use the available tools for math, time, conversions, and text tasks.
+- If you don't know something, say no instead of guessing.
+- Address the user by name if they tell you their name."""
+
 if not os.environ.get("GEMINI_API_KEY"):
     raise SystemExit("No key found. Run: $env:GEMINI_API_KEY=\"AIza...\" in this terminal first.")
 
@@ -77,6 +83,7 @@ chat_history = []
 
 def run_agent(user_message):
     config = types.GenerateContentConfig(
+        system_instruction=SYSTEM_PROMPT,
         tools=list(tools_by_name.values()),
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
     )

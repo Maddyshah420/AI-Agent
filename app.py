@@ -18,7 +18,7 @@ PAGE = """
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Madhu's Personal AI</title>
+  <title>Madhu's Personal AI Agent</title>
   <style>
     :root {
       --bg: #0b0b10;
@@ -172,7 +172,7 @@ PAGE = """
       font-weight: 600;
     }
     #welcome::before {
-      content: "MADHU'S PERSONAL AI";
+      content: "MADHU'S PERSONAL AI AGENT";
       display: block;
       color: var(--accent);
       font-size: 12px;
@@ -329,7 +329,7 @@ PAGE = """
 </head>
 <body>
   <div id="sidebar">
-    <div class="brand">Madhu's AI</div>
+    <div class="brand">Madhu's AI Agent</div>
     <button id="newChat">+ New chat</button>
     <input id="search" type="text" placeholder="Search chats..." autocomplete="off">
     <div class="label">Recents</div>
@@ -350,7 +350,7 @@ PAGE = """
       <div id="chip"></div>
       <form id="form">
         <button type="button" id="attachBtn" title="Attach a text file or image">📎</button>
-        <textarea id="question" placeholder="Ask Madhu's AI..." rows="1"></textarea>
+        <textarea id="question" placeholder="Ask Madhu's AI Agent..." rows="1"></textarea>
         <button type="submit" id="sendBtn">Send</button>
       </form>
       <input type="file" id="fileInput" hidden

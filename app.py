@@ -1,8 +1,29 @@
+import json
 import os
+import time
+import uuid
 from flask import Flask, request, jsonify
 from agent import run_agent, clear_history
 
 app = Flask(__name__)
+
+CHATS_FILE = "chats.json"
+
+
+def load_chats():
+    if os.path.exists(CHATS_FILE):
+        with open(CHATS_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    return {}
+
+
+def save_chats(data):
+    with open(CHATS_FILE, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+# All saved conversations: {chat_id: {"title", "messages", "updated"}}
+chats = load_chats()
 
 PAGE = """
 <!DOCTYPE html>
@@ -21,7 +42,6 @@ PAGE = """
       background: #212121;
       color: #ececec;
     }
-    /* Sidebar */
     #sidebar {
       width: 260px;
       background: #171717;
@@ -43,31 +63,35 @@ PAGE = """
     }
     #newChat:hover { background: #2a2a2a; }
     #sidebar .label { color: #8e8e8e; font-size: 12px; padding: 12px 10px 4px; }
-    #clock { color: #8e8e8e; font-size: 12px; padding: 0 10px; }
-
-    /* Main area */
-    #main {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      min-width: 0;
-    }
-    #chat {
+    #recents {
       flex: 1;
       overflow-y: auto;
-      padding: 24px 0;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
     }
-    #chat .inner {
-      max-width: 768px;
-      margin: 0 auto;
-      padding: 0 16px;
+    .recent {
+      background: transparent;
+      border: none;
+      color: #ececec;
+      text-align: left;
+      padding: 8px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+      width: 100%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
-    #welcome {
-      text-align: center;
-      margin-top: 22vh;
-      font-size: 28px;
-      font-weight: 500;
-    }
+    .recent:hover { background: #2a2a2a; }
+    .recent.active { background: #2f2f2f; }
+    #clock { color: #8e8e8e; font-size: 12px; padding: 0 10px; }
+
+    #main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    #chat { flex: 1; overflow-y: auto; padding: 24px 0; }
+    #chat .inner { max-width: 768px; margin: 0 auto; padding: 0 16px; }
+    #welcome { text-align: center; margin-top: 22vh; font-size: 28px; font-weight: 500; }
     .you, .agent {
       margin: 18px 0;
       line-height: 1.6;
@@ -83,10 +107,7 @@ PAGE = """
     }
     .agent { padding: 0 4px; }
 
-    /* Input bar */
-    #inputArea {
-      padding: 12px 16px 20px;
-    }
+    #inputArea { padding: 12px 16px 20px; }
     #form {
       max-width: 768px;
       margin: 0 auto;
@@ -117,18 +138,14 @@ PAGE = """
       background: #ececec;
     }
     #form button:hover { background: #ffffff; }
-    #reset {
-      background: transparent !important;
-      color: #ececec !important;
-      border: 1px solid #555 !important;
-    }
   </style>
 </head>
 <body>
   <div id="sidebar">
     <div class="brand">Madhu AI</div>
     <button id="newChat">+ New chat</button>
-    <div class="label">Today</div>
+    <div class="label">Recents</div>
+    <div id="recents"></div>
     <div id="clock"></div>
   </div>
 
@@ -142,15 +159,15 @@ PAGE = """
       <form id="form">
         <input id="question" placeholder="Ask Madhu..." autocomplete="off" required>
         <button type="submit">Send</button>
-        <button type="button" id="reset">New chat</button>
       </form>
     </div>
   </div>
 
   <script>
-    const chat = document.getElementById("chat");
-    const inner = chat.querySelector(".inner");
-    const welcome = document.getElementById("welcome");
+    const chatBox = document.getElementById("chat");
+    const inner = chatBox.querySelector(".inner");
+    let currentChatId = null;
+    const WELCOME = `<div id="welcome">What's on your mind today?</div>`;
 
     function updateClock() {
       const now = new Date();
@@ -163,10 +180,55 @@ PAGE = """
     updateClock();
     setInterval(updateClock, 1000);
 
-    function startNewChat() {
-      inner.innerHTML = "";
-      inner.appendChild(welcome);
+    function scrollDown() {
+      chatBox.scrollTop = chatBox.scrollHeight;
     }
+
+    function addMessage(role, text) {
+      const div = document.createElement("div");
+      div.className = role;
+      div.textContent = text;
+      inner.appendChild(div);
+      return div;
+    }
+
+    function showWelcome() {
+      inner.innerHTML = WELCOME;
+    }
+
+    async function loadChatList() {
+      const res = await fetch("/chats");
+      const list = await res.json();
+      const box = document.getElementById("recents");
+      box.innerHTML = "";
+      list.forEach(c => {
+        const btn = document.createElement("button");
+        btn.className = "recent" + (c.id === currentChatId ? " active" : "");
+        btn.textContent = c.title;
+        btn.onclick = () => openChat(c.id);
+        box.appendChild(btn);
+      });
+    }
+
+    async function openChat(id) {
+      const res = await fetch("/chats/" + id);
+      const data = await res.json();
+      currentChatId = id;
+      inner.innerHTML = "";
+      if (data.messages.length === 0) showWelcome();
+      data.messages.forEach(m => addMessage(m.role, m.text));
+      scrollDown();
+      loadChatList();
+    }
+
+    async function newChat() {
+      await fetch("/reset", {method: "POST"});
+      currentChatId = null;
+      showWelcome();
+      loadChatList();
+    }
+
+    document.getElementById("newChat").addEventListener("click", newChat);
 
     document.getElementById("form").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -175,58 +237,81 @@ PAGE = """
       if (!question) return;
       input.value = "";
 
-      if (welcome.parentNode) welcome.remove();
+      const welcome = document.getElementById("welcome");
+      if (welcome) welcome.remove();
 
-      const you = document.createElement("div");
-      you.className = "you";
-      you.append(question);
-      inner.appendChild(you);
-
-      const agent = document.createElement("div");
-      agent.className = "agent";
-      agent.innerHTML = "<i>Thinking...</i>";
-      inner.appendChild(agent);
-      chat.scrollTop = chat.scrollHeight;
+      addMessage("you", question);
+      const agent = addMessage("agent", "Thinking...");
+      scrollDown();
 
       try {
         const res = await fetch("/ask", {
           method: "POST",
           headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({question})
+          body: JSON.stringify({question, chat_id: currentChatId})
         });
         const data = await res.json();
         agent.textContent = data.answer;
+        currentChatId = data.chat_id;
       } catch (err) {
         agent.textContent = "Error: could not get an answer. Check the terminal.";
       }
-      chat.scrollTop = chat.scrollHeight;
+      scrollDown();
+      loadChatList();
     });
 
-    async function resetChat() {
-      await fetch("/reset", {method: "POST"});
-      startNewChat();
-    }
-    document.getElementById("reset").addEventListener("click", resetChat);
-    document.getElementById("newChat").addEventListener("click", resetChat);
+    loadChatList();
   </script>
 </body>
 </html>
 """
 
+
 @app.route("/")
 def home():
     return PAGE
 
+
+@app.route("/chats")
+def list_chats():
+    items = sorted(chats.items(), key=lambda kv: kv[1]["updated"], reverse=True)
+    return jsonify([{"id": cid, "title": c["title"]} for cid, c in items])
+
+
+@app.route("/chats/<chat_id>")
+def get_chat(chat_id):
+    chat = chats.get(chat_id)
+    return jsonify({"messages": chat["messages"] if chat else []})
+
+
 @app.route("/ask", methods=["POST"])
 def ask():
-    question = request.get_json().get("question", "")
+    data = request.get_json()
+    question = data.get("question", "").strip()
+    chat_id = data.get("chat_id")
+
+    if not question:
+        return jsonify({"answer": "Please type a question.", "chat_id": chat_id})
+
+    if chat_id not in chats:
+        chat_id = uuid.uuid4().hex
+        chats[chat_id] = {"title": question[:40], "messages": [], "updated": time.time()}
+
     answer = run_agent(question)
-    return jsonify({"answer": answer})
+
+    chats[chat_id]["messages"].append({"role": "you", "text": question})
+    chats[chat_id]["messages"].append({"role": "agent", "text": answer})
+    chats[chat_id]["updated"] = time.time()
+    save_chats(chats)
+
+    return jsonify({"answer": answer, "chat_id": chat_id})
+
 
 @app.route("/reset", methods=["POST"])
 def reset():
     clear_history()
     return jsonify({"ok": True})
+
 
 if __name__ == "__main__":
     app.run(debug=True)

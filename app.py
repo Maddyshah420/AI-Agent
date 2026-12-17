@@ -18,37 +18,74 @@ PAGE = """
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Madhu AI</title>
-  <style>
+
+    <style>
+    :root {
+      --bg: #0b0b10;
+      --panel: #111118;
+      --line: #1f1f2b;
+      --text: #e5e5ea;
+      --muted: #7c7c8c;
+      --accent: #22d3ee;
+      --accent-soft: rgba(139, 92, 246, 0.14);
+      --hover: #1a1a24;
+    }
     * { box-sizing: border-box; }
     body {
       margin: 0;
       height: 100vh;
       display: flex;
-      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-      background: #212121;
-      color: #ececec;
+      font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: var(--bg);
+      color: var(--text);
     }
+
+    /* Sidebar */
     #sidebar {
       width: 260px;
-      background: #171717;
-      padding: 12px;
+      background: var(--panel);
+      border-right: 1px solid var(--line);
+      padding: 14px 12px;
       display: flex;
       flex-direction: column;
-      gap: 8px;
+      gap: 10px;
     }
-    #sidebar .brand { font-weight: 600; padding: 8px 10px; }
+    #sidebar.hidden { display: none; }
+    #sidebar .brand {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+      padding: 6px 8px 10px;
+    }
+    #sidebar .brand::before {
+      content: "";
+      width: 10px;
+      height: 10px;
+      border-radius: 3px;
+      background: var(--accent);
+      box-shadow: 0 0 12px var(--accent);
+    }
     #newChat {
-      background: transparent;
-      color: #ececec;
-      border: 1px solid #3a3a3a;
+      background: var(--accent-soft);
+      color: var(--text);
+      border: 1px solid rgba(139, 92, 246, 0.45);
       border-radius: 8px;
       padding: 10px;
       text-align: left;
       cursor: pointer;
       font-size: 14px;
+      font-weight: 500;
     }
-    #newChat:hover { background: #2a2a2a; }
-    #sidebar .label { color: #8e8e8e; font-size: 12px; padding: 12px 10px 4px; }
+    #newChat:hover { background: rgba(139, 92, 246, 0.25); }
+    #sidebar .label {
+      color: var(--muted);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+      padding: 12px 8px 4px;
+    }
     #recents {
       flex: 1;
       overflow-y: auto;
@@ -60,15 +97,19 @@ PAGE = """
       display: flex;
       align-items: center;
       border-radius: 8px;
+      border-left: 2px solid transparent;
     }
-    .recent-row:hover { background: #2a2a2a; }
-    .recent-row.active { background: #2f2f2f; }
+    .recent-row:hover { background: var(--hover); }
+    .recent-row.active {
+      background: var(--accent-soft);
+      border-left-color: var(--accent);
+    }
     .recent {
       flex: 1;
       min-width: 0;
       background: transparent;
       border: none;
-      color: #ececec;
+      color: var(--text);
       text-align: left;
       padding: 8px 10px;
       cursor: pointer;
@@ -86,85 +127,119 @@ PAGE = """
     .row-actions button {
       background: transparent;
       border: none;
-      color: #8e8e8e;
+      color: var(--muted);
       cursor: pointer;
       padding: 4px 6px;
       border-radius: 6px;
       font-size: 13px;
     }
-    .row-actions button:hover { color: #ececec; background: #3a3a3a; }
+    .row-actions button:hover { color: var(--text); background: #262633; }
     .row-actions .del:hover { color: #f87171; }
-    #clock { color: #8e8e8e; font-size: 12px; padding: 0 10px; }
+    #clock {
+      color: var(--muted);
+      font-size: 11px;
+      font-family: ui-monospace, Consolas, monospace;
+      padding: 0 8px;
+    }
 
+    /* Main area */
     #main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    #topBar {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--line);
+    }
+    #toggleSidebar {
+      background: transparent;
+      border: 1px solid var(--line);
+      color: var(--text);
+      font-size: 16px;
+      cursor: pointer;
+      padding: 4px 10px;
+      border-radius: 8px;
+    }
+    #toggleSidebar:hover { border-color: var(--accent); color: var(--accent); }
     #chat { flex: 1; overflow-y: auto; padding: 24px 0; }
-    #chat .inner { max-width: 768px; margin: 0 auto; padding: 0 16px; }
-    #welcome { text-align: center; margin-top: 22vh; font-size: 28px; font-weight: 500; }
+    #chat .inner { max-width: 760px; margin: 0 auto; padding: 0 16px; }
+    #welcome {
+      text-align: center;
+      margin-top: 20vh;
+      font-size: 28px;
+      font-weight: 600;
+    }
+    #welcome::before {
+      content: "MADHU";
+      display: block;
+      color: var(--accent);
+      font-size: 12px;
+      letter-spacing: 4px;
+      margin-bottom: 12px;
+    }
+
+    /* Messages */
     .you, .agent {
       margin: 18px 0;
-      line-height: 1.6;
+      line-height: 1.65;
       white-space: pre-wrap;
     }
     .you {
-      background: #2f2f2f;
-      border-radius: 18px;
+      background: var(--accent-soft);
+      border: 1px solid rgba(139, 92, 246, 0.35);
+      border-radius: 14px;
       padding: 10px 16px;
       width: fit-content;
       max-width: 85%;
       margin-left: auto;
     }
-    .agent { padding: 0 4px; }
+    .agent {
+      padding-left: 14px;
+      border-left: 2px solid var(--accent);
+    }
 
+    /* Input bar */
     #inputArea { padding: 12px 16px 20px; }
     #form {
-      max-width: 768px;
+      max-width: 760px;
       margin: 0 auto;
       display: flex;
       align-items: center;
       gap: 8px;
-      background: #2f2f2f;
-      border-radius: 28px;
-      padding: 8px 8px 8px 18px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 6px 6px 6px 16px;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    #form:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-soft);
     }
     #question {
       flex: 1;
       background: transparent;
       border: none;
       outline: none;
-      color: #ececec;
-      font-size: 16px;
+      color: var(--text);
+      font-size: 15px;
       padding: 8px 0;
     }
-    #question::placeholder { color: #8e8e8e; }
+    #question::placeholder { color: var(--muted); }
     #form button {
       border: none;
-      border-radius: 20px;
-      padding: 8px 16px;
+      border-radius: 10px;
+      padding: 9px 18px;
       font-size: 14px;
+      font-weight: 600;
       cursor: pointer;
-      color: #212121;
-      background: #ececec;
+      color: #fff;
+      background: var(--accent);
     }
-    #form button:hover { background: #ffffff; }
-
-        #sidebar.hidden { display: none; }
-    #topBar { padding: 10px 14px; }
-    #toggleSidebar {
-      background: transparent;
-      border: none;
-      color: #ececec;
-      font-size: 20px;
-      cursor: pointer;
-      padding: 6px 10px;
-      border-radius: 8px;
-    }
-    #toggleSidebar:hover { background: #2a2a2a; }
-
+    #form button:hover { filter: brightness(1.1); }
   </style>
+
 </head>
 <body>
   <div id="sidebar">
-    <div class="brand">Madhu AI</div>
+    <div class="brand">Madhu</div>
     <button id="newChat">+ New chat</button>
     <div class="label">Recents</div>
     <div id="recents"></div>
@@ -233,7 +308,7 @@ PAGE = """
     });
 
     applySidebar(localStorage.getItem("sidebarHidden") === "1");
-    
+
     async function loadChatList() {
       const res = await fetch("/chats");
       const list = await res.json();

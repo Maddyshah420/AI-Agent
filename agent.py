@@ -3,6 +3,7 @@ from google import genai
 from google.genai import types
 from datetime import datetime
 import random
+import time
 
 
 # Change this if you get a "model not found" error
@@ -11,7 +12,7 @@ MODEL = "gemini-3.5-flash-lite"
 SYSTEM_PROMPT = """You are Madhu, a friendly personal AI assistant.
 - Keep answers short and clear.
 - Use the available tools for math, time, conversions, and text tasks.
-- If you don't know something, say no instead of guessing.
+- If you don't know something, say you don't know instead of guessing.
 - Address the user by name if they tell you their name."""
 
 if not os.environ.get("GEMINI_API_KEY"):
@@ -37,32 +38,51 @@ def current_time() -> str:
     """Returns the current date and time."""
     return datetime.now().strftime("%A, %d %B %Y, %I:%M %p")
 
+
 def reverse_text(text: str) -> str:
     """Reverses the order of the words in a sentence, e.g. 'Madhav is name My' becomes 'My name is Madhav'."""
     return " ".join(text.split()[::-1])
+
 
 def random_number(low: int, high: int) -> str:
     """Picks a random whole number between low and high, including both."""
     return str(random.randint(low, high))
 
+
 def celsius_to_fahrenheit(celsius: float) -> str:
     """Converts a temperature from Celsius to Fahrenheit."""
     return f"{celsius * 9 / 5 + 32:.1f}"
 
-def km_to_meters(km:float) -> str:
+
+def km_to_meters(km: float) -> str:
     """Converts a distance from kilometers to meters."""
     return f"{km * 1000:.2f}"
 
-def km_to_miles(km:float) -> str:
+
+def km_to_miles(km: float) -> str:
     """Converts a distance from kilometers to miles."""
     return f"{km * 0.621371:.2f}"
 
-def change_case(text:str, style:str) -> str:
+
+def change_case(text: str, style: str) -> str:
     """Change the case of the text. Style should be 'upper' or 'lower'."""
     if style == "upper":
         return text.upper()
     return text.lower()
-    
+
+
+def web_search(query: str) -> str:
+    """Searches the web for current information, such as news, prices, or recent events."""
+    response = client.models.generate_content(
+        model=MODEL,
+        contents=f"Search the web and answer briefly: {query}",
+        config=types.GenerateContentConfig(
+            tools=[types.Tool(google_search=types.GoogleSearch())]
+        ),
+    )
+    return response.text
+
+
 tools_by_name = {
     "calculator": calculator,
     "word_count": word_count,
@@ -71,8 +91,9 @@ tools_by_name = {
     "random_number": random_number,
     "celsius_to_fahrenheit": celsius_to_fahrenheit,
     "km_to_meters": km_to_meters,
-    "km_to_miles":km_to_miles,
-    "change_case":change_case
+    "km_to_miles": km_to_miles,
+    "change_case": change_case,
+    "web_search": web_search,
 }
 
 
@@ -90,9 +111,16 @@ def run_agent(user_message):
     chat_history.append(types.Content(role="user", parts=[types.Part(text=user_message)]))
 
     while True:
-        response = client.models.generate_content(
-            model=MODEL, contents=chat_history, config=config
-        )
+        for attempt in range(3):
+            try:
+                response = client.models.generate_content(
+                    model=MODEL, contents=chat_history, config=config
+                )
+                break
+            except Exception as e:
+                if "503" not in str(e) or attempt == 2:
+                    return f"Sorry, the AI service returned an error: {e}"
+                time.sleep(5)
         candidate = response.candidates[0].content
         chat_history.append(candidate)
 
@@ -107,7 +135,10 @@ def run_agent(user_message):
         for call in calls:
             args = dict(call.args)
             print(f"  [tool] {call.name}({args})")
-            output = tools_by_name[call.name](**args)
+            try:
+                output = tools_by_name[call.name](**args)
+            except Exception as e:
+                output = f"Error: {e}"
             results.append(types.Part.from_function_response(
                 name=call.name, response={"result": output}
             ))

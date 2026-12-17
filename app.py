@@ -343,7 +343,7 @@ PAGE = """
     </div>
     <div id="chat">
       <div class="inner">
-        <div id="welcome">What's on your mind today?</div>
+        <div id="welcome">Hey There! How can I help you today?</div>
       </div>
     </div>
     <div id="inputArea">
@@ -369,7 +369,7 @@ PAGE = """
     const fileInput = document.getElementById("fileInput");
     const chip = document.getElementById("chip");
     const NL = String.fromCharCode(10);
-    const WELCOME = `<div id="welcome">What's on your mind today?</div>`;
+    const WELCOME = `<div id="welcome">Hey There! How can I help you today?</div>`;
     const DOTS = '<span class="dots"><span></span><span></span><span></span></span>';
     let currentChatId = null;
     let allChats = [];

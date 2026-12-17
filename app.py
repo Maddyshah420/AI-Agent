@@ -11,110 +11,148 @@ PAGE = """
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>My AI Agent</title>
-    <style>
+    
+      <style>
     body {
-      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-      background: #eef1f7;
-      color: #1f2937;
+      font-family: system-ui, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
       max-width: 640px;
       margin: 40px auto;
       padding: 0 16px;
     }
     h2 {
-      background: linear-gradient(135deg, #6366f1, #8b5cf6);
-      color: #fff;
-      margin: 0;
-      padding: 16px 20px;
-      border-radius: 14px 14px 0 0;
+      color: #38bdf8;
+      margin-bottom: 12px;
     }
     #chat {
-      background: #fff;
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 16px;
       min-height: 320px;
       max-height: 60vh;
       overflow-y: auto;
       padding: 16px;
-      white-space: pre-wrap;
+      box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.3);
     }
+    #chat:empty::before {
+      content: "Ask me to do some math, count words, or convert units...";
+      display: block;
+      text-align: center;
+      color: #64748b;
+      margin-top: 40%;
+    }
+
     .you, .agent {
       width: fit-content;
       max-width: 80%;
       padding: 10px 14px;
-      border-radius: 14px;
       margin: 8px 0;
-      line-height: 1.4;
+      border-radius: 14px;
+      line-height: 1.5;
+      white-space: pre-wrap;
     }
     .you {
-      background: #6366f1;
-      color: #fff;
       margin-left: auto;
+      background: #0ea5e9;
+      color: #fff;
       border-bottom-right-radius: 4px;
     }
     .agent {
-      background: #f1f3f8;
-      color: #1f2937;
+      margin-right: auto;
+      background: #334155;
+      color: #e2e8f0;
       border-bottom-left-radius: 4px;
     }
-    form {
-      display: flex;
-      gap: 8px;
-      padding: 12px;
-      background: #fff;
-      border-radius: 0 0 14px 14px;
-      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.08);
-      border-top: 1px solid #e5e7eb;
-    }
+
+    form { display: flex; gap: 8px; margin-top: 12px; }
     input {
       flex: 1;
-      padding: 10px 14px;
+      padding: 10px;
       font-size: 16px;
-      border: 1px solid #d1d5db;
-      border-radius: 10px;
-      outline: none;
-    }
-    input:focus {
-      border-color: #6366f1;
-      box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2);
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid #334155;
+      border-radius: 8px;
     }
     button {
       padding: 10px 18px;
       font-size: 16px;
-      background: #6366f1;
+      background: #0ea5e9;
       color: #fff;
       border: none;
-      border-radius: 10px;
+      border-radius: 8px;
       cursor: pointer;
     }
-    button:hover {
-      background: #4f46e5;
+    button:hover { background: #0284c7; }
+    #clock {
+      color: #94a3b8;
+      font-size: 14px;
+      margin: 6px 0 12px;
     }
   </style>
 
 </head>
 <body>
   <h2>My Personal AI Agent</h2>
+  <div id="clock"></div>
   <div id="chat"></div>
   <form id="form">
     <input id="question" placeholder="Ask something..." autocomplete="off" required>
     <button type="submit">Send</button>
   </form>
-  <script>
+
+    <script>
     const chat = document.getElementById("chat");
+
+        function updateClock() {
+      const now = new Date();
+      document.getElementById("clock").textContent =
+        now.toLocaleString("en-IN", {
+          weekday: "long", day: "numeric", month: "long", year: "numeric",
+          hour: "2-digit", minute: "2-digit", second: "2-digit"
+        });
+    }
+    updateClock();
+    setInterval(updateClock, 1000);
+
     document.getElementById("form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const input = document.getElementById("question");
-      const question = input.value;
+      const question = input.value.trim();
+      if (!question) return;
       input.value = "";
-      chat.innerHTML += '<div class="you"><b>You:</b> ' + question + '</div>';
-      chat.innerHTML += '<div class="agent" id="pending"><i>thinking...</i></div>';
-      const res = await fetch("/ask", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({question})
-      });
-      const data = await res.json();
-      document.getElementById("pending").innerHTML = "<b>Agent:</b> " + data.answer;
+
+      // Show the user's question
+      const you = document.createElement("div");
+      you.className = "you";
+      you.innerHTML = "<b>You:</b> ";
+      you.append(question);
+      chat.appendChild(you);
+
+      // Show a placeholder for this question's answer
+      const agent = document.createElement("div");
+      agent.className = "agent";
+      agent.innerHTML = "<i>thinking...</i>";
+      chat.appendChild(agent);
+      chat.scrollTop = chat.scrollHeight;
+
+      try {
+        const res = await fetch("/ask", {
+          method: "POST",
+          headers: {"Content-Type": "application/json"},
+          body: JSON.stringify({question})
+        });
+        const data = await res.json();
+        agent.innerHTML = "<b>Madhu:</b> ";
+        agent.append(data.answer);
+      } catch (err) {
+        agent.textContent = "Error: could not get an answer. Check the terminal.";
+      }
+      chat.scrollTop = chat.scrollHeight;
     });
   </script>
+
 </body>
 </html>
 """

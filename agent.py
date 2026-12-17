@@ -4,6 +4,7 @@ from google.genai import types
 from datetime import datetime
 import random
 
+
 # Change this if you get a "model not found" error
 MODEL = "gemini-3.5-flash-lite"
 
@@ -70,23 +71,27 @@ tools_by_name = {
 
 
 # 2. The agent loop
+# Stores the whole conversation so the model remembers earlier messages
+chat_history = []
+
+
 def run_agent(user_message):
     config = types.GenerateContentConfig(
-        tools=[calculator, word_count, current_time, reverse_text, random_number, celsius_to_fahrenheit, km_to_meters, km_to_miles, change_case],
+        tools=list(tools_by_name.values()),
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
     )
-    contents = [types.Content(role="user", parts=[types.Part(text=user_message)])]
+    chat_history.append(types.Content(role="user", parts=[types.Part(text=user_message)]))
 
     while True:
         response = client.models.generate_content(
-            model=MODEL, contents=contents, config=config
+            model=MODEL, contents=chat_history, config=config
         )
         candidate = response.candidates[0].content
-        contents.append(candidate)
+        chat_history.append(candidate)
 
         calls = [p.function_call for p in candidate.parts if p.function_call]
 
-        # No tool requested means the model is done
+        # No tool requested means the model has answered
         if not calls:
             return response.text
 
@@ -99,7 +104,11 @@ def run_agent(user_message):
             results.append(types.Part.from_function_response(
                 name=call.name, response={"result": output}
             ))
-        contents.append(types.Content(role="user", parts=results))
+        chat_history.append(types.Content(role="user", parts=results))
+
+
+def clear_history():
+    chat_history.clear()
 
 
 # 3. Chat interface
@@ -108,4 +117,8 @@ if __name__ == "__main__":
         question = input("You: ")
         if question.lower() in ("quit", "exit"):
             break
+        if question.lower() == "clear":
+            clear_history()
+            print("Memory cleared.")
+            continue
         print("Agent:", run_agent(question))

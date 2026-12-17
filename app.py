@@ -1,6 +1,6 @@
 import os
 from flask import Flask, request, jsonify
-from agent import run_agent
+from agent import run_agent, clear_history
 
 app = Flask(__name__)
 
@@ -97,9 +97,10 @@ PAGE = """
   <h2>My Personal AI Agent</h2>
   <div id="clock"></div>
   <div id="chat"></div>
-  <form id="form">
+    <form id="form">
     <input id="question" placeholder="Ask something..." autocomplete="off" required>
     <button type="submit">Send</button>
+    <button type="button" id="reset">New chat</button>
   </form>
 
     <script>
@@ -151,6 +152,12 @@ PAGE = """
       }
       chat.scrollTop = chat.scrollHeight;
     });
+
+        document.getElementById("reset").addEventListener("click", async () => {
+      await fetch("/reset", {method: "POST"});
+      chat.innerHTML = "";
+    });
+
   </script>
 
 </body>
@@ -166,6 +173,11 @@ def ask():
     question = request.get_json().get("question", "")
     answer = run_agent(question)
     return jsonify({"answer": answer})
+
+@app.route("/reset", methods=["POST"])
+def reset():
+    clear_history()
+    return jsonify({"ok": True})
 
 if __name__ == "__main__":
     app.run(debug=True)

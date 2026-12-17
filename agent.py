@@ -1,0 +1,84 @@
+import os
+from google import genai
+from google.genai import types
+from datetime import datetime
+
+# Change this if you get a "model not found" error
+MODEL = "gemini-3.5-flash-lite"
+
+if not os.environ.get("GEMINI_API_KEY"):
+    raise SystemExit("No key found. Run: $env:GEMINI_API_KEY=\"AIza...\" in this terminal first.")
+
+client = genai.Client()  # reads GEMINI_API_KEY from the environment
+
+
+# 1. Tools: plain Python functions the model can call
+def calculator(expression: str) -> str:
+    """Evaluates a basic arithmetic expression like '12 * (3 + 4)'."""
+    if not set(expression) <= set("0123456789+-*/(). "):
+        return "Error: only basic arithmetic is allowed"
+    return str(eval(expression, {"__builtins__": {}}))
+
+
+def word_count(text: str) -> str:
+    """Counts the number of words in a piece of text."""
+    return str(len(text.split()))
+
+
+def current_time() -> str:
+    """Returns the current date and time."""
+    return datetime.now().strftime("%A, %d %B %Y, %I:%M %p")
+
+def reverse_text(text: str) -> str:
+    """Reverses the order of the words in a sentence, e.g. 'Madhav is name My' becomes 'My name is Madhav'."""
+    return text[::-1]
+
+
+tools_by_name = {
+    "calculator": calculator,
+    "word_count": word_count,
+    "current_time": current_time,
+    "reverse_text": reverse_text,
+}
+
+
+# 2. The agent loop
+def run_agent(user_message):
+    config = types.GenerateContentConfig(
+        tools=[calculator, word_count, current_time, reverse_text],
+        automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
+    )
+    contents = [types.Content(role="user", parts=[types.Part(text=user_message)])]
+
+    while True:
+        response = client.models.generate_content(
+            model=MODEL, contents=contents, config=config
+        )
+        candidate = response.candidates[0].content
+        contents.append(candidate)
+
+        calls = [p.function_call for p in candidate.parts if p.function_call]
+
+        # No tool requested means the model is done
+        if not calls:
+            return response.text
+
+        # Run each requested tool and send the results back
+        results = []
+        for call in calls:
+            args = dict(call.args)
+            print(f"  [tool] {call.name}({args})")
+            output = tools_by_name[call.name](**args)
+            results.append(types.Part.from_function_response(
+                name=call.name, response={"result": output}
+            ))
+        contents.append(types.Content(role="user", parts=results))
+
+
+# 3. Chat interface
+if __name__ == "__main__":
+    while True:
+        question = input("You: ")
+        if question.lower() in ("quit", "exit"):
+            break
+        print("Agent:", run_agent(question))

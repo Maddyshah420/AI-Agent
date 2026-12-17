@@ -1,29 +1,15 @@
-import json
 import os
 import time
 import uuid
 from flask import Flask, request, jsonify
+from pymongo import MongoClient
 from agent import run_agent, clear_history
 
 app = Flask(__name__)
 
-CHATS_FILE = "chats.json"
-
-
-def load_chats():
-    if os.path.exists(CHATS_FILE):
-        with open(CHATS_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    return {}
-
-
-def save_chats(data):
-    with open(CHATS_FILE, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
-
-
-# All saved conversations: {chat_id: {"title", "messages", "updated"}}
-chats = load_chats()
+MONGO_URI = os.environ.get("MONGODB_URI", "mongodb://localhost:27017")
+mongo = MongoClient(MONGO_URI)
+chat_collection = mongo["madhu_ai"]["chats"]
 
 PAGE = """
 <!DOCTYPE html>
@@ -70,22 +56,44 @@ PAGE = """
       flex-direction: column;
       gap: 2px;
     }
+    .recent-row {
+      display: flex;
+      align-items: center;
+      border-radius: 8px;
+    }
+    .recent-row:hover { background: #2a2a2a; }
+    .recent-row.active { background: #2f2f2f; }
     .recent {
+      flex: 1;
+      min-width: 0;
       background: transparent;
       border: none;
       color: #ececec;
       text-align: left;
       padding: 8px 10px;
-      border-radius: 8px;
       cursor: pointer;
       font-size: 14px;
-      width: 100%;
       white-space: nowrap;
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .recent:hover { background: #2a2a2a; }
-    .recent.active { background: #2f2f2f; }
+    .row-actions {
+      display: none;
+      gap: 2px;
+      padding-right: 6px;
+    }
+    .recent-row:hover .row-actions { display: flex; }
+    .row-actions button {
+      background: transparent;
+      border: none;
+      color: #8e8e8e;
+      cursor: pointer;
+      padding: 4px 6px;
+      border-radius: 6px;
+      font-size: 13px;
+    }
+    .row-actions button:hover { color: #ececec; background: #3a3a3a; }
+    .row-actions .del:hover { color: #f87171; }
     #clock { color: #8e8e8e; font-size: 12px; padding: 0 10px; }
 
     #main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
@@ -138,6 +146,20 @@ PAGE = """
       background: #ececec;
     }
     #form button:hover { background: #ffffff; }
+
+        #sidebar.hidden { display: none; }
+    #topBar { padding: 10px 14px; }
+    #toggleSidebar {
+      background: transparent;
+      border: none;
+      color: #ececec;
+      font-size: 20px;
+      cursor: pointer;
+      padding: 6px 10px;
+      border-radius: 8px;
+    }
+    #toggleSidebar:hover { background: #2a2a2a; }
+
   </style>
 </head>
 <body>
@@ -150,6 +172,9 @@ PAGE = """
   </div>
 
   <div id="main">
+      <div id="topBar">
+      <button id="toggleSidebar" title="Show or hide sidebar">☰</button>
+    </div>
     <div id="chat">
       <div class="inner">
         <div id="welcome">What's on your mind today?</div>
@@ -196,18 +221,73 @@ PAGE = """
       inner.innerHTML = WELCOME;
     }
 
+        const sidebar = document.getElementById("sidebar");
+
+    function applySidebar(hidden) {
+      sidebar.classList.toggle("hidden", hidden);
+      localStorage.setItem("sidebarHidden", hidden ? "1" : "0");
+    }
+
+    document.getElementById("toggleSidebar").addEventListener("click", () => {
+      applySidebar(!sidebar.classList.contains("hidden"));
+    });
+
+    applySidebar(localStorage.getItem("sidebarHidden") === "1");
+    
     async function loadChatList() {
       const res = await fetch("/chats");
       const list = await res.json();
       const box = document.getElementById("recents");
       box.innerHTML = "";
       list.forEach(c => {
+        const row = document.createElement("div");
+        row.className = "recent-row" + (c.id === currentChatId ? " active" : "");
+
         const btn = document.createElement("button");
-        btn.className = "recent" + (c.id === currentChatId ? " active" : "");
+        btn.className = "recent";
         btn.textContent = c.title;
         btn.onclick = () => openChat(c.id);
-        box.appendChild(btn);
+
+        const actions = document.createElement("div");
+        actions.className = "row-actions";
+
+        const ren = document.createElement("button");
+        ren.textContent = "✎";
+        ren.title = "Rename";
+        ren.onclick = (e) => { e.stopPropagation(); renameChat(c.id, c.title); };
+
+        const del = document.createElement("button");
+        del.className = "del";
+        del.textContent = "✕";
+        del.title = "Delete";
+        del.onclick = (e) => { e.stopPropagation(); deleteChat(c.id); };
+
+        actions.append(ren, del);
+        row.append(btn, actions);
+        box.appendChild(row);
       });
+    }
+
+    async function renameChat(id, oldTitle) {
+      const title = prompt("Rename chat:", oldTitle);
+      if (!title || !title.trim()) return;
+      await fetch("/chats/" + id + "/rename", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({title})
+      });
+      loadChatList();
+    }
+
+    async function deleteChat(id) {
+      if (!confirm("Delete this chat? This can't be undone.")) return;
+      await fetch("/chats/" + id, {method: "DELETE"});
+      if (id === currentChatId) {
+        currentChatId = null;
+        await fetch("/reset", {method: "POST"});
+        showWelcome();
+      }
+      loadChatList();
     }
 
     async function openChat(id) {
@@ -274,14 +354,25 @@ def home():
 
 @app.route("/chats")
 def list_chats():
-    items = sorted(chats.items(), key=lambda kv: kv[1]["updated"], reverse=True)
-    return jsonify([{"id": cid, "title": c["title"]} for cid, c in items])
+    docs = chat_collection.find({}, {"title": 1, "updated": 1}).sort("updated", -1)
+    return jsonify([{"id": d["_id"], "title": d["title"]} for d in docs])
 
 
-@app.route("/chats/<chat_id>")
-def get_chat(chat_id):
-    chat = chats.get(chat_id)
-    return jsonify({"messages": chat["messages"] if chat else []})
+@app.route("/chats/<chat_id>", methods=["GET", "DELETE"])
+def chat_detail(chat_id):
+    if request.method == "DELETE":
+        chat_collection.delete_one({"_id": chat_id})
+        return jsonify({"ok": True})
+    doc = chat_collection.find_one({"_id": chat_id})
+    return jsonify({"messages": doc["messages"] if doc else []})
+
+
+@app.route("/chats/<chat_id>/rename", methods=["POST"])
+def rename_chat(chat_id):
+    title = (request.get_json().get("title") or "").strip()[:60]
+    if title:
+        chat_collection.update_one({"_id": chat_id}, {"$set": {"title": title}})
+    return jsonify({"ok": True})
 
 
 @app.route("/ask", methods=["POST"])
@@ -293,17 +384,27 @@ def ask():
     if not question:
         return jsonify({"answer": "Please type a question.", "chat_id": chat_id})
 
-    if chat_id not in chats:
+    if not chat_id or not chat_collection.find_one({"_id": chat_id}):
         chat_id = uuid.uuid4().hex
-        chats[chat_id] = {"title": question[:40], "messages": [], "updated": time.time()}
+        chat_collection.insert_one({
+            "_id": chat_id,
+            "title": question[:40],
+            "messages": [],
+            "updated": time.time(),
+        })
 
     answer = run_agent(question)
 
-    chats[chat_id]["messages"].append({"role": "you", "text": question})
-    chats[chat_id]["messages"].append({"role": "agent", "text": answer})
-    chats[chat_id]["updated"] = time.time()
-    save_chats(chats)
-
+    chat_collection.update_one(
+        {"_id": chat_id},
+        {
+            "$push": {"messages": {"$each": [
+                {"role": "you", "text": question},
+                {"role": "agent", "text": answer},
+            ]}},
+            "$set": {"updated": time.time()},
+        },
+    )
     return jsonify({"answer": answer, "chat_id": chat_id})
 
 

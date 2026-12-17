@@ -251,6 +251,27 @@ PAGE = """
       40% { opacity: 1; transform: translateY(-3px); }
     }
 
+    /* Attachment chip */
+    #chip { max-width: 760px; margin: 0 auto 8px; }
+    .chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--accent-soft);
+      border: 1px solid rgba(139, 92, 246, 0.35);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 13px;
+    }
+    .chip button {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .chip button:hover { color: #f87171; }
+
     /* Input bar */
     #inputArea { padding: 12px 16px 20px; }
     #form {
@@ -262,13 +283,22 @@ PAGE = """
       background: var(--panel);
       border: 1px solid var(--line);
       border-radius: 14px;
-      padding: 6px 6px 6px 16px;
+      padding: 6px 6px 6px 10px;
       transition: border-color 0.2s, box-shadow 0.2s;
     }
     #form:focus-within {
       border-color: var(--accent);
       box-shadow: 0 0 0 3px var(--accent-soft);
     }
+    #form #attachBtn {
+      background: transparent;
+      color: var(--muted);
+      border: 1px solid var(--line);
+      padding: 8px 10px;
+      font-size: 16px;
+      border-radius: 10px;
+    }
+    #form #attachBtn:hover { color: var(--accent); border-color: var(--accent); filter: none; }
     #question {
       flex: 1;
       background: transparent;
@@ -278,7 +308,7 @@ PAGE = """
       font-size: 15px;
       font-family: inherit;
       line-height: 1.5;
-      padding: 8px 0;
+      padding: 8px 6px;
       resize: none;
       max-height: 200px;
     }
@@ -317,10 +347,14 @@ PAGE = """
       </div>
     </div>
     <div id="inputArea">
+      <div id="chip"></div>
       <form id="form">
+        <button type="button" id="attachBtn" title="Attach a text file or image">📎</button>
         <textarea id="question" placeholder="Ask Madhu..." rows="1"></textarea>
         <button type="submit" id="sendBtn">Send</button>
       </form>
+      <input type="file" id="fileInput" hidden
+             accept="image/*,.txt,.md,.py,.csv,.json,.log,.js,.html,.css">
     </div>
   </div>
 
@@ -332,6 +366,8 @@ PAGE = """
     const sidebar = document.getElementById("sidebar");
     const questionBox = document.getElementById("question");
     const sendBtn = document.getElementById("sendBtn");
+    const fileInput = document.getElementById("fileInput");
+    const chip = document.getElementById("chip");
     const NL = String.fromCharCode(10);
     const WELCOME = `<div id="welcome">What's on your mind today?</div>`;
     const DOTS = '<span class="dots"><span></span><span></span><span></span></span>';
@@ -339,6 +375,7 @@ PAGE = """
     let allChats = [];
     let controller = null;
     let generating = false;
+    let pending = null;  // file chosen but not sent yet
 
     function updateClock() {
       const now = new Date();
@@ -427,6 +464,52 @@ PAGE = """
       sendBtn.classList.toggle("stop", on);
     }
 
+    // Shows the file waiting to be sent, with a button to remove it
+    function showChip() {
+      chip.innerHTML = "";
+      if (!pending) return;
+      const span = document.createElement("span");
+      span.className = "chip";
+      span.textContent = "📎 " + pending.name;
+      const x = document.createElement("button");
+      x.type = "button";
+      x.textContent = "✕";
+      x.title = "Remove file";
+      x.onclick = () => { pending = null; showChip(); };
+      span.appendChild(x);
+      chip.appendChild(span);
+    }
+
+    document.getElementById("attachBtn").addEventListener("click", () => fileInput.click());
+
+    fileInput.addEventListener("change", () => {
+      const file = fileInput.files[0];
+      fileInput.value = "";
+      if (!file) return;
+
+      const isImage = file.type.startsWith("image/");
+      const limit = isImage ? 4 * 1024 * 1024 : 200 * 1024;
+      if (file.size > limit) {
+        alert(isImage ? "That image is over 4 MB. Please choose a smaller one." :
+                        "That text file is over 200 KB. Please choose a smaller one.");
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (isImage) {
+          // Remove the "data:image/...;base64," prefix, keep only the data
+          pending = {name: file.name, kind: "image", mime: file.type,
+                     data: reader.result.split(",")[1]};
+        } else {
+          pending = {name: file.name, kind: "text", text: reader.result};
+        }
+        showChip();
+      };
+      if (isImage) reader.readAsDataURL(file);
+      else reader.readAsText(file);
+    });
+
     function renderChatList() {
       const q = document.getElementById("search").value.trim().toLowerCase();
       const box = document.getElementById("recents");
@@ -504,6 +587,8 @@ PAGE = """
 
     function newChat() {
       currentChatId = null;
+      pending = null;
+      showChip();
       showWelcome();
       loadChatList();
     }
@@ -521,13 +606,18 @@ PAGE = """
 
       const question = questionBox.value.trim();
       if (!question) return;
+
+      const attachment = pending;
+      pending = null;
+      showChip();
       questionBox.value = "";
       questionBox.style.height = "auto";
 
       const welcome = document.getElementById("welcome");
       if (welcome) welcome.remove();
 
-      addMessage("you", question, Date.now() / 1000);
+      const shown = attachment ? question + NL + "📎 " + attachment.name : question;
+      addMessage("you", shown, Date.now() / 1000);
       const agentDiv = addMessage("agent", null);
       scrollDown();
 
@@ -540,7 +630,7 @@ PAGE = """
         const res = await fetch("/ask", {
           method: "POST",
           headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({question, chat_id: currentChatId}),
+          body: JSON.stringify({question, chat_id: currentChatId, attachment}),
           signal: controller.signal
         });
         const reader = res.body.getReader();
@@ -664,6 +754,9 @@ def ask():
     data = request.get_json()
     question = data.get("question", "").strip()
     chat_id = data.get("chat_id")
+    attachment = data.get("attachment") or {}
+    att_kind = attachment.get("kind")
+    att_name = attachment.get("name", "")
 
     if not question:
         return Response(
@@ -671,24 +764,40 @@ def ask():
             mimetype="application/x-ndjson",
         )
 
-    # Load this chat's earlier messages so the agent remembers them
+    # Load this chat's earlier messages and saved files so the agent remembers them
     doc = chat_collection.find_one({"_id": chat_id}) if chat_id else None
     if doc:
         past = doc["messages"]
+        files = doc.get("files", [])
     else:
         chat_id = uuid.uuid4().hex
         past = []
+        files = []
         chat_collection.insert_one({
             "_id": chat_id,
             "title": question[:40],
             "messages": [],
+            "files": [],
             "updated": time.time(),
         })
+
+    images = []
+    if att_kind == "text":
+        # Text files are saved with the chat, so follow-up questions still see them
+        new_file = {"name": att_name, "text": attachment.get("text", "")[:20000]}
+        files = files + [new_file]
+        chat_collection.update_one({"_id": chat_id}, {"$push": {"files": new_file}})
+    elif att_kind == "image":
+        # Images are used for this question only and are not stored
+        images = [{"mime": attachment.get("mime", "image/png"),
+                   "data": attachment.get("data", "")}]
+
+    shown_question = question + (f"\n📎 {att_name}" if att_name else "")
 
     def generate():
         answer = ""
         completed = False
-        stream = stream_agent(question, past)
+        stream = stream_agent(question, past, files, images)
         try:
             yield ndjson({"type": "meta", "chat_id": chat_id})
             for kind, value in stream:
@@ -708,9 +817,14 @@ def ask():
                 final = answer or "(no response)"
             else:
                 final = (answer + "\n\n" if answer else "") + "[stopped]"
-            save_turn(chat_id, question, final)
+            save_turn(chat_id, shown_question, final)
 
     return Response(generate(), mimetype="application/x-ndjson")
+
+
+@app.route("/reset", methods=["POST"])
+def reset():
+    return jsonify({"ok": True})
 
 
 if __name__ == "__main__":

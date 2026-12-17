@@ -1,9 +1,11 @@
+import base64
 import os
 import time
 import random
 from datetime import datetime
 from google import genai
 from google.genai import types
+from pymongo import MongoClient
 
 
 # Change this if you get a "model not found" error
@@ -12,6 +14,8 @@ MODEL = "gemini-3.5-flash-lite"
 SYSTEM_PROMPT = """You are Madhu, a friendly personal AI assistant.
 - Keep answers short and clear.
 - Use the available tools for math, time, conversions, and text tasks.
+- Use the note and reminder tools when the user asks to save, list, or remember something.
+- When the user attaches a file or image, answer questions about its content.
 - If you don't know something, say you don't know instead of guessing.
 - Address the user by name if they tell you their name."""
 
@@ -19,6 +23,12 @@ if not os.environ.get("GEMINI_API_KEY"):
     raise SystemExit('No key found. Run: $env:GEMINI_API_KEY="AIza..." in this terminal first.')
 
 client = genai.Client()  # reads GEMINI_API_KEY from the environment
+
+# Notes and reminders are stored in the same MongoDB database as the chats
+MONGO_URI = os.environ.get("MONGODB_URI", "mongodb://localhost:27017")
+db = MongoClient(MONGO_URI)["madhu_ai"]
+notes_collection = db["notes"]
+reminders_collection = db["reminders"]
 
 
 # 1. Tools: plain Python functions the model can call
@@ -83,6 +93,46 @@ def web_search(query: str) -> str:
     return response.text
 
 
+def save_note(text: str) -> str:
+    """Saves a note for the user so it can be found later. Use this when the user asks to save, note down, or remember something."""
+    notes_collection.insert_one({"text": text, "created": datetime.now()})
+    return f"Saved note: {text}"
+
+
+def list_notes() -> str:
+    """Lists the user's most recent saved notes, newest first."""
+    notes = list(notes_collection.find().sort("created", -1).limit(10))
+    if not notes:
+        return "No notes saved yet."
+    return "\n".join(
+        f"{i}. {n['text']} ({n['created']:%d %b %Y, %I:%M %p})"
+        for i, n in enumerate(notes, 1)
+    )
+
+
+def add_reminder(text: str, due: str) -> str:
+    """Saves a reminder. The due value must be a date and time in the format YYYY-MM-DD HH:MM, like 2026-12-20 18:00."""
+    try:
+        due_time = datetime.strptime(due.strip(), "%Y-%m-%d %H:%M")
+    except ValueError:
+        return "Error: due must look like 2026-12-20 18:00"
+    reminders_collection.insert_one({"text": text, "due": due_time, "done": False})
+    return f"Reminder set for {due_time:%d %b %Y, %I:%M %p}: {text}"
+
+
+def list_reminders() -> str:
+    """Lists the user's saved reminders in time order, marking each as overdue or upcoming."""
+    items = list(reminders_collection.find({"done": False}).sort("due", 1))
+    if not items:
+        return "No reminders saved."
+    now = datetime.now()
+    lines = []
+    for r in items:
+        status = "overdue" if r["due"] <= now else "upcoming"
+        lines.append(f"- {r['text']} at {r['due']:%d %b %Y, %I:%M %p} ({status})")
+    return "\n".join(lines)
+
+
 tools_by_name = {
     "calculator": calculator,
     "word_count": word_count,
@@ -94,6 +144,10 @@ tools_by_name = {
     "km_to_miles": km_to_miles,
     "change_case": change_case,
     "web_search": web_search,
+    "save_note": save_note,
+    "list_notes": list_notes,
+    "add_reminder": add_reminder,
+    "list_reminders": list_reminders,
 }
 
 
@@ -109,16 +163,27 @@ def make_history(past_messages):
     return history
 
 
-def stream_agent(user_message, past_messages):
+def stream_agent(user_message, past_messages, files=None, images=None):
     """Yields ("text", piece) while the answer is written, then ("done", "").
-    Tool calls run in between, without being shown in the chat."""
+    files: text files saved in this chat, so follow-up questions still see them.
+    images: images attached to this message only, given as base64 data."""
     config = types.GenerateContentConfig(
         system_instruction=SYSTEM_PROMPT,
         tools=list(tools_by_name.values()),
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
     )
     contents = make_history(past_messages)
-    contents.append(types.Content(role="user", parts=[types.Part(text=user_message)]))
+
+    parts = []
+    if files:
+        block = "\n\n".join(f"File '{f['name']}':\n{f['text']}" for f in files)
+        parts.append(types.Part(text="The user attached these files earlier in this chat:\n\n" + block))
+    for img in images or []:
+        parts.append(types.Part.from_bytes(
+            data=base64.b64decode(img["data"]), mime_type=img["mime"]
+        ))
+    parts.append(types.Part(text=user_message))
+    contents.append(types.Content(role="user", parts=parts))
 
     while True:
         model_parts, calls = [], []

@@ -18,15 +18,14 @@ PAGE = """
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Madhu AI</title>
-
-    <style>
+  <style>
     :root {
       --bg: #0b0b10;
       --panel: #111118;
       --line: #1f1f2b;
       --text: #e5e5ea;
       --muted: #7c7c8c;
-      --accent: #22d3ee;
+      --accent: #8b5cf6;
       --accent-soft: rgba(139, 92, 246, 0.14);
       --hover: #1a1a24;
     }
@@ -79,12 +78,24 @@ PAGE = """
       font-weight: 500;
     }
     #newChat:hover { background: rgba(139, 92, 246, 0.25); }
+    #search {
+      width: 100%;
+      background: #161621;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      color: var(--text);
+      padding: 8px 10px;
+      font-size: 13px;
+      outline: none;
+    }
+    #search:focus { border-color: var(--accent); }
+    #search::placeholder { color: var(--muted); }
     #sidebar .label {
       color: var(--muted);
       font-size: 11px;
       text-transform: uppercase;
       letter-spacing: 1px;
-      padding: 12px 8px 4px;
+      padding: 8px 8px 0;
     }
     #recents {
       flex: 1;
@@ -118,11 +129,7 @@ PAGE = """
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .row-actions {
-      display: none;
-      gap: 2px;
-      padding-right: 6px;
-    }
+    .row-actions { display: none; gap: 2px; padding-right: 6px; }
     .recent-row:hover .row-actions { display: flex; }
     .row-actions button {
       background: transparent;
@@ -144,10 +151,7 @@ PAGE = """
 
     /* Main area */
     #main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-    #topBar {
-      padding: 10px 14px;
-      border-bottom: 1px solid var(--line);
-    }
+    #topBar { padding: 10px 14px; border-bottom: 1px solid var(--line); }
     #toggleSidebar {
       background: transparent;
       border: 1px solid var(--line);
@@ -176,11 +180,7 @@ PAGE = """
     }
 
     /* Messages */
-    .you, .agent {
-      margin: 18px 0;
-      line-height: 1.65;
-      white-space: pre-wrap;
-    }
+    .you, .agent { margin: 18px 0; }
     .you {
       background: var(--accent-soft);
       border: 1px solid rgba(139, 92, 246, 0.35);
@@ -189,10 +189,49 @@ PAGE = """
       width: fit-content;
       max-width: 85%;
       margin-left: auto;
+      line-height: 1.6;
+      white-space: pre-wrap;
     }
     .agent {
       padding-left: 14px;
       border-left: 2px solid var(--accent);
+    }
+    .body { line-height: 1.65; white-space: pre-wrap; }
+    .meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 6px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .you .meta { justify-content: flex-end; }
+    .copy {
+      background: transparent;
+      border: 1px solid var(--line);
+      color: var(--muted);
+      border-radius: 6px;
+      padding: 2px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .copy:hover { color: var(--text); border-color: var(--accent); }
+
+    /* Typing dots */
+    .dots span {
+      display: inline-block;
+      width: 6px;
+      height: 6px;
+      margin: 0 3px;
+      border-radius: 50%;
+      background: var(--muted);
+      animation: blink 1.2s infinite ease-in-out both;
+    }
+    .dots span:nth-child(2) { animation-delay: 0.2s; }
+    .dots span:nth-child(3) { animation-delay: 0.4s; }
+    @keyframes blink {
+      0%, 80%, 100% { opacity: 0.2; transform: translateY(0); }
+      40% { opacity: 1; transform: translateY(-3px); }
     }
 
     /* Input bar */
@@ -235,19 +274,19 @@ PAGE = """
     }
     #form button:hover { filter: brightness(1.1); }
   </style>
-
 </head>
 <body>
   <div id="sidebar">
-    <div class="brand">Madhu</div>
+    <div class="brand">Madhu AI</div>
     <button id="newChat">+ New chat</button>
+    <input id="search" type="text" placeholder="Search chats..." autocomplete="off">
     <div class="label">Recents</div>
     <div id="recents"></div>
     <div id="clock"></div>
   </div>
 
   <div id="main">
-      <div id="topBar">
+    <div id="topBar">
       <button id="toggleSidebar" title="Show or hide sidebar">☰</button>
     </div>
     <div id="chat">
@@ -266,8 +305,10 @@ PAGE = """
   <script>
     const chatBox = document.getElementById("chat");
     const inner = chatBox.querySelector(".inner");
-    let currentChatId = null;
+    const sidebar = document.getElementById("sidebar");
     const WELCOME = `<div id="welcome">What's on your mind today?</div>`;
+    let currentChatId = null;
+    let allChats = [];
 
     function updateClock() {
       const now = new Date();
@@ -284,64 +325,99 @@ PAGE = """
       chatBox.scrollTop = chatBox.scrollHeight;
     }
 
-    function addMessage(role, text) {
-      const div = document.createElement("div");
-      div.className = role;
-      div.textContent = text;
-      inner.appendChild(div);
-      return div;
+    function formatTime(epochSeconds) {
+      if (!epochSeconds) return "";
+      return new Date(epochSeconds * 1000).toLocaleTimeString("en-IN", {
+        hour: "2-digit", minute: "2-digit"
+      });
+    }
+
+    // Adds a message. If text is null, shows the typing dots instead.
+    function addMessage(role, text, time) {
+      const wrap = document.createElement("div");
+      wrap.className = role;
+
+      const body = document.createElement("div");
+      body.className = "body";
+      if (text === null) {
+        body.innerHTML = '<span class="dots"><span></span><span></span><span></span></span>';
+      } else {
+        body.textContent = text;
+      }
+      wrap.appendChild(body);
+
+      if (text !== null) {
+        const meta = document.createElement("div");
+        meta.className = "meta";
+        if (time) {
+          const t = document.createElement("span");
+          t.textContent = formatTime(time);
+          meta.appendChild(t);
+        }
+        if (role === "agent") {
+          const copy = document.createElement("button");
+          copy.className = "copy";
+          copy.textContent = "Copy";
+          copy.onclick = () => {
+            navigator.clipboard.writeText(body.textContent);
+            copy.textContent = "Copied";
+            setTimeout(() => { copy.textContent = "Copy"; }, 1200);
+          };
+          meta.appendChild(copy);
+        }
+        wrap.appendChild(meta);
+      }
+
+      inner.appendChild(wrap);
+      return wrap;
     }
 
     function showWelcome() {
       inner.innerHTML = WELCOME;
     }
 
-        const sidebar = document.getElementById("sidebar");
+    function renderChatList() {
+      const q = document.getElementById("search").value.trim().toLowerCase();
+      const box = document.getElementById("recents");
+      box.innerHTML = "";
+      allChats
+        .filter(c => c.title.toLowerCase().includes(q))
+        .forEach(c => {
+          const row = document.createElement("div");
+          row.className = "recent-row" + (c.id === currentChatId ? " active" : "");
 
-    function applySidebar(hidden) {
-      sidebar.classList.toggle("hidden", hidden);
-      localStorage.setItem("sidebarHidden", hidden ? "1" : "0");
+          const btn = document.createElement("button");
+          btn.className = "recent";
+          btn.textContent = c.title;
+          btn.onclick = () => openChat(c.id);
+
+          const actions = document.createElement("div");
+          actions.className = "row-actions";
+
+          const ren = document.createElement("button");
+          ren.textContent = "✎";
+          ren.title = "Rename";
+          ren.onclick = (e) => { e.stopPropagation(); renameChat(c.id, c.title); };
+
+          const del = document.createElement("button");
+          del.className = "del";
+          del.textContent = "✕";
+          del.title = "Delete";
+          del.onclick = (e) => { e.stopPropagation(); deleteChat(c.id); };
+
+          actions.append(ren, del);
+          row.append(btn, actions);
+          box.appendChild(row);
+        });
     }
-
-    document.getElementById("toggleSidebar").addEventListener("click", () => {
-      applySidebar(!sidebar.classList.contains("hidden"));
-    });
-
-    applySidebar(localStorage.getItem("sidebarHidden") === "1");
 
     async function loadChatList() {
       const res = await fetch("/chats");
-      const list = await res.json();
-      const box = document.getElementById("recents");
-      box.innerHTML = "";
-      list.forEach(c => {
-        const row = document.createElement("div");
-        row.className = "recent-row" + (c.id === currentChatId ? " active" : "");
-
-        const btn = document.createElement("button");
-        btn.className = "recent";
-        btn.textContent = c.title;
-        btn.onclick = () => openChat(c.id);
-
-        const actions = document.createElement("div");
-        actions.className = "row-actions";
-
-        const ren = document.createElement("button");
-        ren.textContent = "✎";
-        ren.title = "Rename";
-        ren.onclick = (e) => { e.stopPropagation(); renameChat(c.id, c.title); };
-
-        const del = document.createElement("button");
-        del.className = "del";
-        del.textContent = "✕";
-        del.title = "Delete";
-        del.onclick = (e) => { e.stopPropagation(); deleteChat(c.id); };
-
-        actions.append(ren, del);
-        row.append(btn, actions);
-        box.appendChild(row);
-      });
+      allChats = await res.json();
+      renderChatList();
     }
+
+    document.getElementById("search").addEventListener("input", renderChatList);
 
     async function renameChat(id, oldTitle) {
       const title = prompt("Rename chat:", oldTitle);
@@ -371,7 +447,7 @@ PAGE = """
       currentChatId = id;
       inner.innerHTML = "";
       if (data.messages.length === 0) showWelcome();
-      data.messages.forEach(m => addMessage(m.role, m.text));
+      data.messages.forEach(m => addMessage(m.role, m.text, m.time));
       scrollDown();
       loadChatList();
     }
@@ -395,8 +471,8 @@ PAGE = """
       const welcome = document.getElementById("welcome");
       if (welcome) welcome.remove();
 
-      addMessage("you", question);
-      const agent = addMessage("agent", "Thinking...");
+      addMessage("you", question, Date.now() / 1000);
+      const placeholder = addMessage("agent", null);
       scrollDown();
 
       try {
@@ -406,14 +482,23 @@ PAGE = """
           body: JSON.stringify({question, chat_id: currentChatId})
         });
         const data = await res.json();
-        agent.textContent = data.answer;
+        placeholder.remove();
+        addMessage("agent", data.answer, data.time);
         currentChatId = data.chat_id;
       } catch (err) {
-        agent.textContent = "Error: could not get an answer. Check the terminal.";
+        placeholder.remove();
+        addMessage("agent", "Error: could not get an answer. Check the terminal.", null);
       }
       scrollDown();
       loadChatList();
     });
+
+    document.getElementById("toggleSidebar").addEventListener("click", () => {
+      const hidden = !sidebar.classList.contains("hidden");
+      sidebar.classList.toggle("hidden", hidden);
+      localStorage.setItem("sidebarHidden", hidden ? "1" : "0");
+    });
+    sidebar.classList.toggle("hidden", localStorage.getItem("sidebarHidden") === "1");
 
     loadChatList();
   </script>
@@ -457,7 +542,7 @@ def ask():
     chat_id = data.get("chat_id")
 
     if not question:
-        return jsonify({"answer": "Please type a question.", "chat_id": chat_id})
+        return jsonify({"answer": "Please type a question.", "chat_id": chat_id, "time": None})
 
     if not chat_id or not chat_collection.find_one({"_id": chat_id}):
         chat_id = uuid.uuid4().hex
@@ -469,18 +554,19 @@ def ask():
         })
 
     answer = run_agent(question)
+    now = time.time()
 
     chat_collection.update_one(
         {"_id": chat_id},
         {
             "$push": {"messages": {"$each": [
-                {"role": "you", "text": question},
-                {"role": "agent", "text": answer},
+                {"role": "you", "text": question, "time": now},
+                {"role": "agent", "text": answer, "time": now},
             ]}},
-            "$set": {"updated": time.time()},
+            "$set": {"updated": now},
         },
     )
-    return jsonify({"answer": answer, "chat_id": chat_id})
+    return jsonify({"answer": answer, "chat_id": chat_id, "time": now})
 
 
 @app.route("/reset", methods=["POST"])

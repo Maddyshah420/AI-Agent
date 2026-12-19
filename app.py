@@ -3,11 +3,11 @@ import os
 import time
 import uuid
 import hmac
-from flask import Flask, request, jsonify, Response, session, redirect
-from pymongo import MongoClient
-from agent import stream_agent
 from datetime import datetime
 from html import escape
+from flask import Flask, request, jsonify, Response, session, redirect, send_from_directory
+from pymongo import MongoClient
+from agent import stream_agent
 
 app = Flask(__name__)
 
@@ -22,6 +22,12 @@ LOGIN_PAGE = """
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Madhu AI - Login</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon.png">
+  <meta name="theme-color" content="#8b5cf6">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Madhu AI">
+  <link rel="apple-touch-icon" href="/icon.png">
   <style>
     body {
       margin: 0; height: 100vh; display: flex; align-items: center; justify-content: center;
@@ -42,28 +48,6 @@ LOGIN_PAGE = """
       padding: 10px; font-size: 15px; font-weight: 600; cursor: pointer;
     }
     .error { color: #f87171; font-size: 13px; margin: 0; }
-
-        #authOverlay {
-      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6);
-      display: flex; align-items: center; justify-content: center; z-index: 100;
-    }
-    #authOverlay[hidden] { display: none; }
-    #authForm {
-      background: #111118; border: 1px solid #1f1f2b; border-radius: 14px;
-      padding: 24px; width: 300px; display: flex; flex-direction: column; gap: 12px;
-    }
-    #authForm h3 { margin: 0; font-size: 18px; color: #e5e5ea; }
-    #authPass {
-      background: #161621; border: 1px solid #1f1f2b; border-radius: 8px;
-      color: #e5e5ea; padding: 10px; font-size: 15px; outline: none;
-    }
-    #authPass:focus { border-color: #8b5cf6; }
-    .authBtns { display: flex; gap: 8px; justify-content: flex-end; }
-    .authBtns button { border-radius: 8px; padding: 8px 14px; cursor: pointer; font-size: 14px; border: none; }
-    #authCancel { background: transparent; color: #8e8e8e; border: 1px solid #1f1f2b; }
-    .authBtns button[type="submit"] { background: #8b5cf6; color: #fff; }
-    #authError { color: #f87171; font-size: 13px; margin: 0; min-height: 16px; }
-
   </style>
 </head>
 <body>
@@ -90,6 +74,12 @@ PAGE = """
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Madhu's Personal AI Agent</title>
+  <link rel="manifest" href="/manifest.json">
+  <link rel="icon" href="/icon.png">
+  <link rel="apple-touch-icon" href="/icon.png">
+  <meta name="theme-color" content="#8b5cf6">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Madhu AI">
   <style>
     :root {
       --bg: #0b0b10;
@@ -138,6 +128,18 @@ PAGE = """
       background: var(--accent);
       box-shadow: 0 0 12px var(--accent);
     }
+    .navlist { display: flex; flex-direction: column; gap: 1px; }
+    .navItem {
+      background: transparent;
+      border: none;
+      color: #ececec;
+      text-align: left;
+      padding: 9px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .navItem:hover { background: #2a2a2a; }
     #newChat {
       background: var(--accent-soft);
       color: var(--text);
@@ -220,10 +222,18 @@ PAGE = """
       font-family: ui-monospace, Consolas, monospace;
       padding: 0 8px;
     }
+    .logout { color: var(--muted); font-size: 12px; padding: 0 8px; text-decoration: none; }
+    .logout:hover { color: var(--text); }
 
-    /* Main area */
+    /* Top bar */
     #main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
-    #topBar { padding: 10px 14px; border-bottom: 1px solid var(--line); }
+    #topBar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--line);
+    }
     #toggleSidebar {
       background: transparent;
       border: 1px solid var(--line);
@@ -234,6 +244,42 @@ PAGE = """
       border-radius: 8px;
     }
     #toggleSidebar:hover { border-color: var(--accent); color: var(--accent); }
+    .navTitle { flex: 1; font-size: 14px; color: #8e8e8e; }
+    .topActions { display: flex; gap: 6px; }
+    .topBtn {
+      background: transparent;
+      border: none;
+      color: #8e8e8e;
+      font-size: 13px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .topBtn:hover { color: #ececec; background: #2f2f2f; }
+    #topShare[hidden] { display: none; }
+
+    /* Share panel (shown under the top bar after clicking Share) */
+    #sharePanel {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin: 10px 14px 0;
+      padding: 8px 12px;
+      background: var(--accent-soft);
+      border: 1px solid rgba(139, 92, 246, 0.35);
+      border-radius: 10px;
+      font-size: 13px;
+    }
+    #sharePanel[hidden] { display: none; }
+    #shareUrl {
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--text);
+    }
+
     #chat { flex: 1; overflow-y: auto; padding: 24px 0; }
     #chat .inner { max-width: 760px; margin: 0 auto; padding: 0 16px; }
     #welcome {
@@ -397,40 +443,31 @@ PAGE = """
     #form button:hover { filter: brightness(1.1); }
     #form button.stop { background: #f87171; }
 
-    .logout { color: var(--muted); font-size: 12px; padding: 0 8px; text-decoration: none; }
-    .logout:hover { color: var(--text); }
-
-        .navlist { display: flex; flex-direction: column; gap: 1px; }
-    .navItem {
-      background: transparent;
-      border: none;
-      color: #ececec;
-      text-align: left;
-      padding: 9px 10px;
-      border-radius: 8px;
-      cursor: pointer;
-      font-size: 14px;
+    /* Password box (shown when a request needs login) */
+    #authOverlay {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6);
+      display: flex; align-items: center; justify-content: center; z-index: 100;
     }
-    .navItem:hover { background: #2a2a2a; }
-    #topBar { display: flex; align-items: center; gap: 12px; }
-    .navTitle { flex: 1; font-size: 14px; color: #8e8e8e; }
-    .topActions { display: flex; gap: 6px; }
-    .topBtn {
-      background: transparent;
-      border: none;
-      color: #8e8e8e;
-      font-size: 13px;
-      padding: 6px 10px;
-      border-radius: 8px;
-      cursor: pointer;
-      text-decoration: none;
+    #authOverlay[hidden] { display: none; }
+    #authForm {
+      background: #111118; border: 1px solid #1f1f2b; border-radius: 14px;
+      padding: 24px; width: 300px; display: flex; flex-direction: column; gap: 12px;
     }
-    .topBtn:hover { color: #ececec; background: #2f2f2f; }
-
+    #authForm h3 { margin: 0; font-size: 18px; color: #e5e5ea; }
+    #authPass {
+      background: #161621; border: 1px solid #1f1f2b; border-radius: 8px;
+      color: #e5e5ea; padding: 10px; font-size: 15px; outline: none;
+    }
+    #authPass:focus { border-color: #8b5cf6; }
+    .authBtns { display: flex; gap: 8px; justify-content: flex-end; }
+    .authBtns button { border-radius: 8px; padding: 8px 14px; cursor: pointer; font-size: 14px; border: none; }
+    #authCancel { background: transparent; color: #8e8e8e; border: 1px solid #1f1f2b; }
+    .authBtns button[type="submit"] { background: #8b5cf6; color: #fff; }
+    #authError { color: #f87171; font-size: 13px; margin: 0; min-height: 16px; }
   </style>
 </head>
 <body>
-    <div id="sidebar">
+  <div id="sidebar">
     <div class="brand">Madhu's AI Agent</div>
     <nav class="navlist">
       <button class="navItem" id="navHome">🏠 Home</button>
@@ -447,14 +484,22 @@ PAGE = """
   </div>
 
   <div id="main">
-        <div id="topBar">
+    <div id="topBar">
       <button id="toggleSidebar" title="Show or hide sidebar">☰</button>
       <span class="navTitle">Madhu's AI Agent</span>
       <div class="topActions">
+        <button class="topBtn" id="topShare" hidden>🔗 Share</button>
         <button class="topBtn" id="topHome">Home</button>
         <a href="/logout" class="topBtn">Log out</a>
       </div>
     </div>
+
+    <div id="sharePanel" hidden>
+      <span id="shareUrl"></span>
+      <button class="topBtn" id="shareCopy">Copy</button>
+      <button class="topBtn" id="shareClose">✕</button>
+    </div>
+
     <div id="chat">
       <div class="inner">
         <div id="welcome">Hey There! How can I help you today?</div>
@@ -468,11 +513,11 @@ PAGE = """
         <button type="submit" id="sendBtn">Send</button>
       </form>
       <input type="file" id="fileInput" hidden
-             accept="image/*,.txt,.md,.py,.csv,.json,.log,.js,.html,.css">
+             accept="image/*,.pdf,.txt,.md,.py,.csv,.json,.log,.js,.html,.css">
     </div>
   </div>
 
-    <div id="authOverlay" hidden>
+  <div id="authOverlay" hidden>
     <form id="authForm">
       <h3>Enter password</h3>
       <input type="password" id="authPass" placeholder="Password" autocomplete="current-password">
@@ -487,7 +532,7 @@ PAGE = """
   <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
   <script>
-      // If the server says "log in first", show the password box and retry the request
+    // If the server says "log in first", show the password box and retry the request
     const _fetch = window.fetch.bind(window);
     let authWaiter = null;
 
@@ -665,10 +710,11 @@ PAGE = """
       if (!file) return;
 
       const isImage = file.type.startsWith("image/");
-      const limit = isImage ? 4 * 1024 * 1024 : 200 * 1024;
+      const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+      const limit = isImage ? 4 * 1024 * 1024 : 5 * 1024 * 1024;
       if (file.size > limit) {
         alert(isImage ? "That image is over 4 MB. Please choose a smaller one." :
-                        "That text file is over 200 KB. Please choose a smaller one.");
+                        "That file is over 5 MB. Please choose a smaller one.");
         return;
       }
 
@@ -678,16 +724,19 @@ PAGE = """
           // Remove the "data:image/...;base64," prefix, keep only the data
           pending = {name: file.name, kind: "image", mime: file.type,
                      data: reader.result.split(",")[1]};
+        } else if (isPdf) {
+          // The server reads the PDF text, so send the file as base64
+          pending = {name: file.name, kind: "pdf", data: reader.result.split(",")[1]};
         } else {
           pending = {name: file.name, kind: "text", text: reader.result};
         }
         showChip();
       };
-      if (isImage) reader.readAsDataURL(file);
+      if (isImage || isPdf) reader.readAsDataURL(file);
       else reader.readAsText(file);
     });
 
-        function renderChatList() {
+    function renderChatList() {
       const q = document.getElementById("search").value.trim().toLowerCase();
       const box = document.getElementById("recents");
       box.innerHTML = "";
@@ -744,7 +793,7 @@ PAGE = """
         });
     }
 
-      async function loadChatList() {
+    async function loadChatList() {
       const res = await fetch("/chats");
       allChats = res.ok ? await res.json() : [];
       renderChatList();
@@ -770,6 +819,7 @@ PAGE = """
         currentChatId = null;
         showWelcome();
       }
+      updateShareButton();
       loadChatList();
     }
 
@@ -782,6 +832,7 @@ PAGE = """
       if (data.messages.length === 0) showWelcome();
       data.messages.forEach(m => addMessage(m.role, m.text, m.time));
       scrollDown();
+      updateShareButton();
       loadChatList();
     }
 
@@ -790,6 +841,7 @@ PAGE = """
       pending = null;
       showChip();
       showWelcome();
+      updateShareButton();
       loadChatList();
     }
 
@@ -871,6 +923,7 @@ PAGE = """
       controller = null;
       setGenerating(false);
       scrollDown();
+      updateShareButton();
       loadChatList();
     });
 
@@ -895,7 +948,7 @@ PAGE = """
     });
     sidebar.classList.toggle("hidden", localStorage.getItem("sidebarHidden") === "1");
 
-        // Sidebar and top bar shortcuts
+    // Sidebar and top bar shortcuts
     function sendPrompt(text) {
       newChat();
       questionBox.value = text;
@@ -904,6 +957,7 @@ PAGE = """
     function goHome() {
       currentChatId = null;
       showWelcome();
+      updateShareButton();
       loadChatList();
     }
     document.getElementById("navHome").addEventListener("click", goHome);
@@ -915,12 +969,53 @@ PAGE = """
       box.hidden = !box.hidden;
       if (!box.hidden) box.focus();
     });
-    
+
+    // Share the open chat from the top bar
+    const topShare = document.getElementById("topShare");
+    const sharePanel = document.getElementById("sharePanel");
+    const shareUrl = document.getElementById("shareUrl");
+    const shareCopy = document.getElementById("shareCopy");
+
+    function updateShareButton() {
+      topShare.hidden = !currentChatId;
+      sharePanel.hidden = true;
+    }
+
+    topShare.addEventListener("click", async () => {
+      if (!currentChatId) return;
+      const res = await fetch("/chats/" + currentChatId + "/share", {method: "POST"});
+      if (!res.ok) { alert("Could not create the share link."); return; }
+      const data = await res.json();
+      shareUrl.textContent = window.location.origin + data.path;
+      sharePanel.hidden = false;
+    });
+
+    shareCopy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(shareUrl.textContent);
+        shareCopy.textContent = "Copied";
+        setTimeout(() => { shareCopy.textContent = "Copy"; }, 1200);
+      } catch (err) {
+        prompt("Copy this link:", shareUrl.textContent);
+      }
+    });
+
+    document.getElementById("shareClose").addEventListener("click", () => {
+      sharePanel.hidden = true;
+    });
+
+    // Lets the browser install the app (PWA). Caching is off, so chats stay live.
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("/sw.js");
+    }
+
+    updateShareButton();
     loadChatList();
   </script>
 </body>
 </html>
 """
+
 
 SHARE_PAGE = """
 <!DOCTYPE html>
@@ -929,6 +1024,7 @@ SHARE_PAGE = """
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>__TITLE__</title>
+  <link rel="icon" href="/icon.png">
   <style>
     * { box-sizing: border-box; }
     body {
@@ -1002,6 +1098,7 @@ SHARE_PAGE = """
 </html>
 """
 
+
 def ndjson(obj):
     """One JSON object per line, which the browser reads as the answer arrives."""
     return json.dumps(obj, ensure_ascii=False) + "\n"
@@ -1021,17 +1118,32 @@ def save_turn(chat_id, question, answer):
     )
 
 
-# Login guard: every page and request needs a logged-in session,
-# except the login page itself. It's skipped when APP_PASSWORD isn't set.
-# Login guard: the home page is always visible. Other requests need a logged-in session,
-# and return a 401 that the page answers by asking for the password.
+# Login guard: the home page, login pages, and app files are always open.
+# Other requests need a logged-in session; otherwise they get a 401,
+# which the page answers by showing the password box.
 @app.before_request
 def require_login():
     if not APP_PASSWORD:
         return None
-    if request.endpoint in ("home", "login", "logout", "api_login", "view_share") or session.get("logged_in"):
+    if request.endpoint in ("home", "login", "logout", "api_login", "view_share",
+                            "manifest", "service_worker", "icon") or session.get("logged_in"):
         return None
     return jsonify({"error": "Please log in first."}), 401
+
+
+@app.route("/manifest.json")
+def manifest():
+    return send_from_directory(".", "manifest.json", mimetype="application/manifest+json")
+
+
+@app.route("/sw.js")
+def service_worker():
+    return send_from_directory(".", "sw.js", mimetype="application/javascript")
+
+
+@app.route("/icon.png")
+def icon():
+    return send_from_directory(".", "icon.png", mimetype="image/png")
 
 
 @app.route("/api/login", methods=["POST"])
@@ -1124,6 +1236,18 @@ def ask():
             "updated": time.time(),
         })
 
+    if att_kind == "pdf":
+        # Turn the PDF into plain text on the server, then save it like a text file
+        import base64, io
+        from pypdf import PdfReader
+        try:
+            reader = PdfReader(io.BytesIO(base64.b64decode(attachment.get("data", ""))))
+            text = "\n".join((page.extract_text() or "") for page in reader.pages)
+        except Exception as e:
+            text = f"(Could not read this PDF: {e})"
+        attachment = {"kind": "text", "name": att_name, "text": text}
+        att_kind = "text"
+
     images = []
     if att_kind == "text":
         # Text files are saved with the chat, so follow-up questions still see them
@@ -1187,6 +1311,7 @@ def export_chat(chat_id):
         headers={"Content-Disposition": f'attachment; filename="{safe_name}.md"'},
     )
 
+
 @app.route("/chats/<chat_id>/share", methods=["POST"])
 def share_chat(chat_id):
     doc = chat_collection.find_one({"_id": chat_id})
@@ -1212,10 +1337,6 @@ def view_share(share_id):
     data = data.replace("<", "\\u003c")
     html = SHARE_PAGE.replace("__TITLE__", escape(doc["title"])).replace("__DATA__", data)
     return Response(html, mimetype="text/html")
-
-@app.route("/reset", methods=["POST"])
-def reset():
-    return jsonify({"ok": True})
 
 
 if __name__ == "__main__":

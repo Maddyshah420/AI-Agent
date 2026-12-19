@@ -6,6 +6,8 @@ import hmac
 from flask import Flask, request, jsonify, Response, session, redirect
 from pymongo import MongoClient
 from agent import stream_agent
+from datetime import datetime
+from html import escape
 
 app = Flask(__name__)
 
@@ -79,6 +81,7 @@ LOGIN_PAGE = """
 MONGO_URI = os.environ.get("MONGODB_URI", "mongodb://localhost:27017")
 mongo = MongoClient(MONGO_URI)
 chat_collection = mongo["madhu_ai"]["chats"]
+shares_collection = mongo["madhu_ai"]["shares"]
 
 PAGE = """
 <!DOCTYPE html>
@@ -684,7 +687,7 @@ PAGE = """
       else reader.readAsText(file);
     });
 
-    function renderChatList() {
+        function renderChatList() {
       const q = document.getElementById("search").value.trim().toLowerCase();
       const box = document.getElementById("recents");
       box.innerHTML = "";
@@ -713,7 +716,29 @@ PAGE = """
           del.title = "Delete";
           del.onclick = (e) => { e.stopPropagation(); deleteChat(c.id); };
 
-          actions.append(ren, del);
+          const share = document.createElement("button");
+          share.textContent = "🔗";
+          share.title = "Share";
+          share.onclick = async (e) => {
+            e.stopPropagation();
+            const res = await fetch("/chats/" + c.id + "/share", {method: "POST"});
+            if (!res.ok) { alert("Could not create the share link."); return; }
+            const data = await res.json();
+            const url = window.location.origin + data.path;
+            try {
+              await navigator.clipboard.writeText(url);
+              alert("Share link copied:\\n" + url);
+            } catch (err) {
+              prompt("Copy this share link:", url);
+            }
+          };
+
+          const exp = document.createElement("button");
+          exp.textContent = "⤓";
+          exp.title = "Export";
+          exp.onclick = (e) => { e.stopPropagation(); window.location.href = "/chats/" + c.id + "/export"; };
+
+          actions.append(share, exp, ren, del);
           row.append(btn, actions);
           box.appendChild(row);
         });
@@ -897,6 +922,85 @@ PAGE = """
 </html>
 """
 
+SHARE_PAGE = """
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>__TITLE__</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; background: #212121; color: #ececec;
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 15px;
+    }
+    header {
+      border-bottom: 1px solid #2f2f2f; padding: 16px 20px;
+      position: sticky; top: 0; background: #212121; z-index: 1;
+    }
+    header h1 { margin: 0; font-size: 17px; font-weight: 600; }
+    header p { margin: 4px 0 0; font-size: 12px; color: #8e8e8e; }
+    #msgs { max-width: 768px; margin: 0 auto; padding: 16px 16px 40px; }
+    .you, .agent { margin: 22px 0; }
+    .you {
+      background: #2f2f2f; border-radius: 22px; padding: 10px 18px;
+      width: fit-content; max-width: 75%; margin-left: auto;
+      line-height: 1.6; white-space: pre-wrap;
+    }
+    .agent { line-height: 1.7; }
+    .agent p { margin: 0.6em 0; }
+    .agent ul, .agent ol { padding-left: 24px; margin: 0.6em 0; }
+    .agent pre {
+      background: #171717; border: 1px solid #2f2f2f; border-radius: 10px;
+      padding: 12px 14px; overflow-x: auto;
+    }
+    .agent code { font-family: ui-monospace, Consolas, monospace; font-size: 13px; }
+    .agent :not(pre) > code { background: #2f2f2f; padding: 1px 5px; border-radius: 4px; }
+    .time { margin-top: 6px; font-size: 12px; color: #8e8e8e; }
+    .you .time { text-align: right; }
+    footer { text-align: center; font-size: 12px; color: #8e8e8e; padding: 0 0 24px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>__TITLE__</h1>
+    <p>Shared from Madhu's AI Agent. Read-only snapshot.</p>
+  </header>
+  <div id="msgs"></div>
+  <footer>Created with Madhu's AI Agent</footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+  <script>
+    const DATA = __DATA__;
+    const box = document.getElementById("msgs");
+    DATA.messages.forEach(m => {
+      const isAgent = m.role !== "you";
+      const wrap = document.createElement("div");
+      wrap.className = isAgent ? "agent" : "you";
+      const body = document.createElement("div");
+      if (isAgent) {
+        body.innerHTML = DOMPurify.sanitize(marked.parse(m.text || ""));
+      } else {
+        body.textContent = m.text || "";
+      }
+      wrap.appendChild(body);
+      if (m.time) {
+        const t = document.createElement("div");
+        t.className = "time";
+        t.textContent = new Date(m.time * 1000).toLocaleString("en-IN", {
+          day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"
+        });
+        wrap.appendChild(t);
+      }
+      box.appendChild(wrap);
+    });
+  </script>
+</body>
+</html>
+"""
 
 def ndjson(obj):
     """One JSON object per line, which the browser reads as the answer arrives."""
@@ -925,7 +1029,7 @@ def save_turn(chat_id, question, answer):
 def require_login():
     if not APP_PASSWORD:
         return None
-    if request.endpoint in ("home", "login", "logout", "api_login") or session.get("logged_in"):
+    if request.endpoint in ("home", "login", "logout", "api_login", "view_share") or session.get("logged_in"):
         return None
     return jsonify({"error": "Please log in first."}), 401
 
@@ -1060,6 +1164,54 @@ def ask():
 
     return Response(generate(), mimetype="application/x-ndjson")
 
+
+@app.route("/chats/<chat_id>/export")
+def export_chat(chat_id):
+    doc = chat_collection.find_one({"_id": chat_id})
+    if not doc:
+        return jsonify({"error": "Chat not found."}), 404
+
+    lines = [f"# {doc['title']}", ""]
+    for m in doc.get("messages", []):
+        who = "You" if m["role"] == "you" else "Madhu"
+        when = datetime.fromtimestamp(m["time"]).strftime("%d %b %Y, %I:%M %p") if m.get("time") else ""
+        lines.append(f"**{who}** ({when}):")
+        lines.append(m["text"])
+        lines.append("")
+
+    # Keep only letters, numbers, spaces, and dashes in the file name
+    safe_name = "".join(c for c in doc["title"] if c.isalnum() or c in " -_").strip() or "chat"
+    return Response(
+        "\n".join(lines),
+        mimetype="text/markdown",
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}.md"'},
+    )
+
+@app.route("/chats/<chat_id>/share", methods=["POST"])
+def share_chat(chat_id):
+    doc = chat_collection.find_one({"_id": chat_id})
+    if not doc:
+        return jsonify({"error": "Chat not found."}), 404
+    share_id = uuid.uuid4().hex
+    shares_collection.insert_one({
+        "_id": share_id,
+        "title": doc["title"],
+        "messages": doc.get("messages", []),
+        "created": time.time(),
+    })
+    return jsonify({"path": "/share/" + share_id})
+
+
+@app.route("/share/<share_id>")
+def view_share(share_id):
+    doc = shares_collection.find_one({"_id": share_id})
+    if not doc:
+        return Response("This shared chat was not found.", status=404, mimetype="text/plain")
+    # Escape "<" so the chat text can't close the script tag early
+    data = json.dumps({"title": doc["title"], "messages": doc["messages"]}, ensure_ascii=False)
+    data = data.replace("<", "\\u003c")
+    html = SHARE_PAGE.replace("__TITLE__", escape(doc["title"])).replace("__DATA__", data)
+    return Response(html, mimetype="text/html")
 
 @app.route("/reset", methods=["POST"])
 def reset():

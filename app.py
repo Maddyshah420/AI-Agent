@@ -374,13 +374,47 @@ PAGE = """
 
     .logout { color: var(--muted); font-size: 12px; padding: 0 8px; text-decoration: none; }
     .logout:hover { color: var(--text); }
+
+        .navlist { display: flex; flex-direction: column; gap: 1px; }
+    .navItem {
+      background: transparent;
+      border: none;
+      color: #ececec;
+      text-align: left;
+      padding: 9px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 14px;
+    }
+    .navItem:hover { background: #2a2a2a; }
+    #topBar { display: flex; align-items: center; gap: 12px; }
+    .navTitle { flex: 1; font-size: 14px; color: #8e8e8e; }
+    .topActions { display: flex; gap: 6px; }
+    .topBtn {
+      background: transparent;
+      border: none;
+      color: #8e8e8e;
+      font-size: 13px;
+      padding: 6px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .topBtn:hover { color: #ececec; background: #2f2f2f; }
+
   </style>
 </head>
 <body>
-  <div id="sidebar">
+    <div id="sidebar">
     <div class="brand">Madhu's AI Agent</div>
-    <button id="newChat">+ New chat</button>
-    <input id="search" type="text" placeholder="Search chats..." autocomplete="off">
+    <nav class="navlist">
+      <button class="navItem" id="navHome">🏠 Home</button>
+      <button class="navItem" id="newChat">＋ New chat</button>
+      <button class="navItem" id="navSearch">🔍 Search chats</button>
+      <button class="navItem" id="navNotes">📝 My notes</button>
+      <button class="navItem" id="navReminders">⏰ My reminders</button>
+    </nav>
+    <input id="search" type="text" placeholder="Search chats..." autocomplete="off" hidden>
     <div class="label">Recents</div>
     <div id="recents"></div>
     <div id="clock"></div>
@@ -388,8 +422,13 @@ PAGE = """
   </div>
 
   <div id="main">
-    <div id="topBar">
+        <div id="topBar">
       <button id="toggleSidebar" title="Show or hide sidebar">☰</button>
+      <span class="navTitle">Madhu's AI Agent</span>
+      <div class="topActions">
+        <button class="topBtn" id="topHome">Home</button>
+        <a href="/logout" class="topBtn">Log out</a>
+      </div>
     </div>
     <div id="chat">
       <div class="inner">
@@ -745,6 +784,27 @@ PAGE = """
     });
     sidebar.classList.toggle("hidden", localStorage.getItem("sidebarHidden") === "1");
 
+        // Sidebar and top bar shortcuts
+    function sendPrompt(text) {
+      newChat();
+      questionBox.value = text;
+      document.getElementById("form").requestSubmit();
+    }
+    function goHome() {
+      currentChatId = null;
+      showWelcome();
+      loadChatList();
+    }
+    document.getElementById("navHome").addEventListener("click", goHome);
+    document.getElementById("topHome").addEventListener("click", goHome);
+    document.getElementById("navNotes").addEventListener("click", () => sendPrompt("show my notes"));
+    document.getElementById("navReminders").addEventListener("click", () => sendPrompt("what are my reminders?"));
+    document.getElementById("navSearch").addEventListener("click", () => {
+      const box = document.getElementById("search");
+      box.hidden = !box.hidden;
+      if (!box.hidden) box.focus();
+    });
+    
     loadChatList();
   </script>
 </body>

@@ -10,6 +10,7 @@ from agent import stream_agent
 app = Flask(__name__)
 
 app.secret_key = os.environ.get("SECRET_KEY", "dev-only-change-me")
+app.permanent_session_lifetime = 60 * 60 * 24 * 30  # stay logged in for 30 days
 APP_PASSWORD = os.environ.get("APP_PASSWORD", "")
 
 LOGIN_PAGE = """
@@ -790,6 +791,7 @@ def login():
     error = ""
     if request.method == "POST":
         if hmac.compare_digest(request.form.get("password", ""), APP_PASSWORD):
+            session.permanent = True
             session["logged_in"] = True
             return redirect("/")
         error = "Wrong password. Try again."

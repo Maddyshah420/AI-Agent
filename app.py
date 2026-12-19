@@ -2,11 +2,56 @@ import json
 import os
 import time
 import uuid
-from flask import Flask, request, jsonify, Response
+import hmac
+from flask import Flask, request, jsonify, Response, session, redirect
 from pymongo import MongoClient
 from agent import stream_agent
 
 app = Flask(__name__)
+
+app.secret_key = os.environ.get("SECRET_KEY", "dev-only-change-me")
+APP_PASSWORD = os.environ.get("APP_PASSWORD", "")
+
+LOGIN_PAGE = """
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Madhu AI - Login</title>
+  <style>
+    body {
+      margin: 0; height: 100vh; display: flex; align-items: center; justify-content: center;
+      background: #0b0b10; color: #e5e5ea; font-family: system-ui, sans-serif;
+    }
+    form {
+      background: #111118; border: 1px solid #1f1f2b; border-radius: 14px;
+      padding: 28px; width: 300px; display: flex; flex-direction: column; gap: 12px;
+    }
+    h2 { margin: 0 0 4px; font-size: 20px; }
+    input {
+      background: #161621; border: 1px solid #1f1f2b; border-radius: 8px;
+      color: #e5e5ea; padding: 10px; font-size: 15px; outline: none;
+    }
+    input:focus { border-color: #8b5cf6; }
+    button {
+      background: #8b5cf6; color: #fff; border: none; border-radius: 8px;
+      padding: 10px; font-size: 15px; font-weight: 600; cursor: pointer;
+    }
+    .error { color: #f87171; font-size: 13px; margin: 0; }
+  </style>
+</head>
+<body>
+  <form method="post" action="/login">
+    <h2>Madhu AI</h2>
+    <input type="password" name="password" placeholder="Password" autofocus required>
+    <button type="submit">Log in</button>
+    <p class="error">{{error}}</p>
+  </form>
+</body>
+</html>
+"""
+
 
 MONGO_URI = os.environ.get("MONGODB_URI", "mongodb://localhost:27017")
 mongo = MongoClient(MONGO_URI)
@@ -325,6 +370,9 @@ PAGE = """
     }
     #form button:hover { filter: brightness(1.1); }
     #form button.stop { background: #f87171; }
+
+    .logout { color: var(--muted); font-size: 12px; padding: 0 8px; text-decoration: none; }
+    .logout:hover { color: var(--text); }
   </style>
 </head>
 <body>
@@ -335,6 +383,7 @@ PAGE = """
     <div class="label">Recents</div>
     <div id="recents"></div>
     <div id="clock"></div>
+    <a href="/logout" class="logout">Log out</a>
   </div>
 
   <div id="main">
@@ -719,6 +768,38 @@ def save_turn(chat_id, question, answer):
             "$set": {"updated": now},
         },
     )
+
+
+# Login guard: every page and request needs a logged-in session,
+# except the login page itself. It's skipped when APP_PASSWORD isn't set.
+@app.before_request
+def require_login():
+    if not APP_PASSWORD:
+        return None
+    if request.endpoint in ("login", "logout") or session.get("logged_in"):
+        return None
+    if request.path == "/":
+        return redirect("/login")
+    return jsonify({"error": "Please log in first."}), 401
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if not APP_PASSWORD:
+        return redirect("/")
+    error = ""
+    if request.method == "POST":
+        if hmac.compare_digest(request.form.get("password", ""), APP_PASSWORD):
+            session["logged_in"] = True
+            return redirect("/")
+        error = "Wrong password. Try again."
+    return Response(LOGIN_PAGE.replace("{{error}}", error), mimetype="text/html")
+
+
+@app.route("/logout")
+def logout():
+    session.clear()
+    return redirect("/login")
 
 
 @app.route("/")

@@ -40,6 +40,28 @@ LOGIN_PAGE = """
       padding: 10px; font-size: 15px; font-weight: 600; cursor: pointer;
     }
     .error { color: #f87171; font-size: 13px; margin: 0; }
+
+        #authOverlay {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6);
+      display: flex; align-items: center; justify-content: center; z-index: 100;
+    }
+    #authOverlay[hidden] { display: none; }
+    #authForm {
+      background: #111118; border: 1px solid #1f1f2b; border-radius: 14px;
+      padding: 24px; width: 300px; display: flex; flex-direction: column; gap: 12px;
+    }
+    #authForm h3 { margin: 0; font-size: 18px; color: #e5e5ea; }
+    #authPass {
+      background: #161621; border: 1px solid #1f1f2b; border-radius: 8px;
+      color: #e5e5ea; padding: 10px; font-size: 15px; outline: none;
+    }
+    #authPass:focus { border-color: #8b5cf6; }
+    .authBtns { display: flex; gap: 8px; justify-content: flex-end; }
+    .authBtns button { border-radius: 8px; padding: 8px 14px; cursor: pointer; font-size: 14px; border: none; }
+    #authCancel { background: transparent; color: #8e8e8e; border: 1px solid #1f1f2b; }
+    .authBtns button[type="submit"] { background: #8b5cf6; color: #fff; }
+    #authError { color: #f87171; font-size: 13px; margin: 0; min-height: 16px; }
+
   </style>
 </head>
 <body>
@@ -447,9 +469,72 @@ PAGE = """
     </div>
   </div>
 
+    <div id="authOverlay" hidden>
+    <form id="authForm">
+      <h3>Enter password</h3>
+      <input type="password" id="authPass" placeholder="Password" autocomplete="current-password">
+      <div class="authBtns">
+        <button type="button" id="authCancel">Cancel</button>
+        <button type="submit">Unlock</button>
+      </div>
+      <p id="authError"></p>
+    </form>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
   <script>
+      // If the server says "log in first", show the password box and retry the request
+    const _fetch = window.fetch.bind(window);
+    let authWaiter = null;
+
+    function askPassword() {
+      if (!authWaiter) {
+        let resolveFn;
+        const promise = new Promise(r => resolveFn = r);
+        authWaiter = { promise, resolve: resolveFn };
+        document.getElementById("authOverlay").hidden = false;
+        document.getElementById("authPass").focus();
+      }
+      return authWaiter.promise;
+    }
+
+    function closePassword(ok) {
+      document.getElementById("authOverlay").hidden = true;
+      document.getElementById("authPass").value = "";
+      document.getElementById("authError").textContent = "";
+      const w = authWaiter;
+      authWaiter = null;
+      if (w) w.resolve(ok);
+    }
+
+    window.fetch = async (url, opts) => {
+      let res = await _fetch(url, opts);
+      // The chat list loads when the page opens, so stay quiet for it
+      if (res.status === 401 && url !== "/chats") {
+        const unlocked = await askPassword();
+        if (unlocked) res = await _fetch(url, opts);
+      }
+      return res;
+    };
+
+    document.getElementById("authForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const password = document.getElementById("authPass").value;
+      const res = await _fetch("/api/login", {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({password})
+      });
+      if (res.ok) {
+        closePassword(true);
+        loadChatList();
+      } else {
+        document.getElementById("authError").textContent = "Wrong password. Try again.";
+      }
+    });
+    document.getElementById("authCancel").addEventListener("click", () => closePassword(false));
+
     const chatBox = document.getElementById("chat");
     const inner = chatBox.querySelector(".inner");
     const sidebar = document.getElementById("sidebar");
@@ -634,9 +719,9 @@ PAGE = """
         });
     }
 
-    async function loadChatList() {
+      async function loadChatList() {
       const res = await fetch("/chats");
-      allChats = await res.json();
+      allChats = res.ok ? await res.json() : [];
       renderChatList();
     }
 
@@ -665,6 +750,7 @@ PAGE = """
 
     async function openChat(id) {
       const res = await fetch("/chats/" + id);
+      if (!res.ok) return;
       const data = await res.json();
       currentChatId = id;
       inner.innerHTML = "";
@@ -833,15 +919,25 @@ def save_turn(chat_id, question, answer):
 
 # Login guard: every page and request needs a logged-in session,
 # except the login page itself. It's skipped when APP_PASSWORD isn't set.
+# Login guard: the home page is always visible. Other requests need a logged-in session,
+# and return a 401 that the page answers by asking for the password.
 @app.before_request
 def require_login():
     if not APP_PASSWORD:
         return None
-    if request.endpoint in ("login", "logout") or session.get("logged_in"):
+    if request.endpoint in ("home", "login", "logout", "api_login") or session.get("logged_in"):
         return None
-    if request.path == "/":
-        return redirect("/login")
     return jsonify({"error": "Please log in first."}), 401
+
+
+@app.route("/api/login", methods=["POST"])
+def api_login():
+    password = (request.get_json(silent=True) or {}).get("password", "")
+    if APP_PASSWORD and hmac.compare_digest(password, APP_PASSWORD):
+        session.permanent = True
+        session["logged_in"] = True
+        return jsonify({"ok": True})
+    return jsonify({"ok": False, "error": "Wrong password."}), 401
 
 
 @app.route("/login", methods=["GET", "POST"])
@@ -861,7 +957,7 @@ def login():
 @app.route("/logout")
 def logout():
     session.clear()
-    return redirect("/login")
+    return redirect("/")
 
 
 @app.route("/")
